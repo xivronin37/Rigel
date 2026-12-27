@@ -1,0 +1,15 @@
+# Build directories & compiled binaries
+build/
+*.exe
+*.pyd
+*.dll
+
+# Model checkpoints & pre-tokenized data
+*.pt
+*.bin
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/

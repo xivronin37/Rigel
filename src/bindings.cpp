@@ -1,0 +1,25 @@
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+#include "tokenizer.h"
+
+namespace py = pybind11;
+
+PYBIND11_MODULE(rigel_cpp, m) {
+    m.doc() = "Rigel C++ Tokenizer bindings";
+
+    py::class_<Tokenizer>(m, "Tokenizer")
+        .def(py::init<>())
+        .def("encode", &Tokenizer::encode,
+             py::arg("text"),
+             py::arg("addBos") = true,
+             py::arg("addEos") = false)
+        .def("decode", [](const Tokenizer& self, const std::vector<int64_t>& tokens, bool skipSpecial) {
+            return py::bytes(self.decode(tokens, skipSpecial));
+        }, py::arg("tokens"), py::arg("skipSpecial") = true)
+        .def("train", &Tokenizer::train,
+        py::arg("documents"),
+        py::arg("targetVocabSize") = 4096)
+        .def("save", &Tokenizer::save, py::arg("path"))
+        .def("load", &Tokenizer::load, py::arg("path"));
+
+}
