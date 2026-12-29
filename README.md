@@ -130,7 +130,7 @@ In essence, Rigel is intended to be pushed to its limits of capability.
 
 Rigel is an independent research and development project. It is not affiliated with, endorsed by, or intended to represent the capabilities of any commercial language-model provider.
 
-[train-log]: data/trainingLog.md
+[train-log]: data/logs/trainingLog.md
 [eval-suite]: src/model/evalSuite.py
 [log-link]: data/logs/
 
