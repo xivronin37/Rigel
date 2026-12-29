@@ -25,9 +25,9 @@ This log tracks the end-to-end development of **Rigel**, from a 125K-parameter b
 ## Detailed Generation Archives
 Full standardized prompt evaluations (`src/model/evalSuite.py`) for every checkpoint are archived by generation:
 
-* **[Generation 1 Archive](logs/gen1.md)** — Rigel 1.0 to 1.3 (125K params, byte-level experiments)
-* **[Generation 2 Archive](logs/gen2.md)** — Rigel 2.0 to 2.4 (5.3M params, 1 to 48 books)
-* **[Generation 3 Archive](logs/gen3.md)** — Rigel 3.0 to 3.3+ (31.7M params, C++ BPE tokenizer, 1,000 books)
+* **[Generation 1 Archive](../logs/gen1.md)** — Rigel 1.0 to 1.3 (125K params, byte-level experiments)
+* **[Generation 2 Archive](../logs/gen2.md)** — Rigel 2.0 to 2.4 (5.3M params, 1 to 48 books)
+* **[Generation 3 Archive](../logs/gen3.md)** — Rigel 3.0 to 3.3+ (31.7M params, C++ BPE tokenizer, 1,000 books)
 
 ---
 
@@ -142,7 +142,6 @@ where the newspapers were not included in their usually different ways, while th
 old servants had been in town and had found them in town, at a late breakfast in
 the form of St. John's.  The newspapers had not been absolutely necessary to
 see themselves as to the old gentleman and his wife, who was to 
-
 
 
 
