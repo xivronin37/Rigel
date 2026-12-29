@@ -3,6 +3,7 @@ build/
 *.exe
 *.pyd
 *.dll
+*.db
 
 # Model checkpoints & pre-tokenized data
 *.pt
@@ -13,7 +14,11 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+rigel-xpu/
 
 # Data
 texts/
+evaluation_results.txt
+
+
 

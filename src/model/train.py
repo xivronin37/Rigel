@@ -3,6 +3,7 @@
 import torch
 import torch.nn.functional as F
 from pathlib import Path
+from contextlib import nullcontext
 import random
 import math
 import hashlib
@@ -12,6 +13,8 @@ import os
 from model import Rigel
 from dataBuilder import loadCorpus
 import rigel_cpp
+
+import time
 
 TOKENIZER_PATH = Path("rigel_tokenizer.bin")
 CHECKPOINT_PATH = Path("rigel_checkpoint.pt")
@@ -31,6 +34,18 @@ else:
     device = torch.device("cpu")
 
 print(f"Training device: {device}")
+
+USE_XPU_FP16 = device.type == "xpu"
+
+def autocast_context(enabled=True):
+    if USE_XPU_FP16:
+        return torch.autocast(
+            device_type="xpu",
+            dtype=torch.float16,
+            enabled=enabled
+        )
+
+    return nullcontext()
 
 corpus = loadCorpus()
 
@@ -213,7 +228,6 @@ print(f"Training tokens: {train_token_count:,}")
 print(f"Validation tokens: {val_token_count:,}")
 print(f"Total tokens: {train_token_count + val_token_count:,}")
 
-
 def getBatch(split):
     if split == "train":
         sequences = train_sequences
@@ -240,13 +254,8 @@ def getBatch(split):
             (1,)
         ).item()
 
-        x_batch.append(
-            source[start:start + BLOCK_SIZE]
-        )
-
-        y_batch.append(
-            source[start + 1:start + BLOCK_SIZE + 1]
-        )
+        x_batch.append(source[start:start + BLOCK_SIZE])
+        y_batch.append(source[start + 1:start + BLOCK_SIZE + 1])
 
     x = torch.stack(x_batch).to(device)
     y = torch.stack(y_batch).to(device)
@@ -259,21 +268,22 @@ def calculateLoss(model):
     results = {}
 
     for split in ["train", "val"]:
-        losses = torch.zeros(50)
+        total_loss = torch.zeros((), device=device)
 
-        for k in range(50):
-            x, y = getBatch(split)
+        with autocast_context():
+            for k in range(50):
+                x, y = getBatch(split)
 
-            logits = model(x)
+                logits = model(x)
 
-            loss = F.cross_entropy(
-                logits.reshape(-1, VOCAB_SIZE),
-                y.reshape(-1)
-            )
+                loss = F.cross_entropy(
+                    logits.reshape(-1, VOCAB_SIZE),
+                    y.reshape(-1)
+                )
 
-            losses[k] = loss.item()
+                total_loss += loss
 
-        results[split] = losses.mean().item()
+        results[split] = (total_loss / 50).item()
 
     model.train()
     return results
@@ -281,7 +291,7 @@ def calculateLoss(model):
 MAX_STEPS = 6000
 EVAL_INTERVAL = 250
 PATIENCE = 12
-LEARNING_RATE = 7e-4
+LEARNING_RATE = 5e-4
 
 GRAD_ACCUM_STEPS = 4
 
@@ -293,6 +303,11 @@ def main():
         model.parameters(),
         lr=LEARNING_RATE,
         weight_decay=0.01
+    )
+
+    scaler = torch.amp.GradScaler(
+        device.type,
+        enabled=USE_XPU_FP16
     )
 
     TOTAL_STEPS = MAX_STEPS
@@ -367,25 +382,34 @@ def main():
 
         optimizer.zero_grad(set_to_none=True)
 
-        for micro_step in range(GRAD_ACCUM_STEPS):
-            x, y = getBatch("train")
+        with autocast_context():
+            for micro_step in range(GRAD_ACCUM_STEPS):
+                x, y = getBatch("train")
 
-            logits = model(x)
+                logits = model(x)
 
-            loss = F.cross_entropy(
-                logits.reshape(-1, VOCAB_SIZE),
-                y.reshape(-1)
-            )
+                loss = F.cross_entropy(
+                    logits.reshape(-1, VOCAB_SIZE),
+                    y.reshape(-1)
+                )
 
-            (loss / GRAD_ACCUM_STEPS).backward()
+                with autocast_context(enabled=False):
+                    scaler.scale(
+                        loss / GRAD_ACCUM_STEPS
+                    ).backward()
 
+        scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(
             model.parameters(),
             max_norm=1.0
         )
 
-        optimizer.step()
-        scheduler.step()
+        previous_scale = scaler.get_scale()
+        scaler.step(optimizer)
+        scaler.update()
+
+        if scaler.get_scale() >= previous_scale:
+            scheduler.step()
 
     model.load_state_dict(
         torch.load(

@@ -76,13 +76,13 @@ The training pipeline includes:
 - Training and validation loss monitoring
 - Best-checkpoint preservation
 
-Training experiments and their results are documented in the [training log](train-log).
+Training experiments and their results are documented in the [training log][train-log].
 
 ## Evaluation
 
 Rigel's generation quality is evaluated using a collection of standardized prompts designed to test its ability to continue passages of text.
 
-The evaluation suite is available [here](eval-suite).
+The evaluation suite is available [here][eval-suite].
 
 Evaluation focuses on qualities such as:
 
@@ -91,6 +91,8 @@ Evaluation focuses on qualities such as:
 - Context retention
 - Narrative continuity
 - Repetition and degeneration
+
+To view the raw evaluations, check the archives within the [logs][log-link].
 
 ## Limitations
 
@@ -127,4 +129,8 @@ In essence, Rigel is intended to be pushed to its limits of capability.
 ## Disclaimer
 
 Rigel is an independent research and development project. It is not affiliated with, endorsed by, or intended to represent the capabilities of any commercial language-model provider.
+
+[train-log]: data/trainingLog.md
+[eval-suite]: src/model/evalSuite.py
+[log-link]: data/logs/
 
