@@ -142,7 +142,6 @@ def saveCorpus(books: list[dict]):
 
     temp_path.replace(CORPUS_PATH)
 
-
 def loadCorpus() -> list[dict]:
     """Read and validate the binary corpus."""
 

@@ -11,7 +11,6 @@ OUTPUT_PATH = "evaluation_results.txt"
 MAX_NEW_TOKENS = 160
 SEED = 42
 
-
 if torch.cuda.is_available():
     device = torch.device("cuda")
 elif torch.xpu.is_available():
@@ -52,7 +51,6 @@ CONFIGS = [
         "top_k": 15
     }
 ]
-
 
 def evaluate():
     results = []
@@ -118,7 +116,6 @@ def evaluate():
 
     print("\nEvaluation complete.")
     print(f"Results saved to: {OUTPUT_PATH}")
-
 
 if __name__ == "__main__":
     evaluate()

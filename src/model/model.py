@@ -1,146 +1,109 @@
-
 import os
-import math
-
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+import math
 
 VOCAB_SIZE = 4099
 
-EMBED_DIM = 384
-NUM_HEADS = 6
-NUM_LAYERS = 16
-HIDDEN_DIM = 1536
+EMBED_DIM = 640
+NUM_HEADS = 10
+NUM_LAYERS = 12
+HIDDEN_DIM = 1792
 MAX_SEQ_LEN = 512
 
 BOS_ID = 4096
 EOS_ID = 4097
 PAD_ID = 4098
 
+def precompute_rope_freqs(head_dim: int, max_seq_len: int, theta: float = 10000.0):
+    freqs = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
+    positions = torch.arange(max_seq_len, dtype=torch.float32)
+    angles = torch.outer(positions, freqs)
+    return torch.cos(angles), torch.sin(angles)
 
-class TokenEmbedding(nn.Module):
-    def __init__(
-        self,
-        vocabSize=VOCAB_SIZE,
-        embedDim=EMBED_DIM,
-        maxLen=MAX_SEQ_LEN
-    ):
+def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, offset: int = 0) -> torch.Tensor:
+    # x: (B, num_heads, T, head_dim)
+    T = x.size(2)
+    cos = cos[offset : offset + T].unsqueeze(0).unsqueeze(0).to(dtype=x.dtype)
+    sin = sin[offset : offset + T].unsqueeze(0).unsqueeze(0).to(dtype=x.dtype)
+
+    x1 = x[..., 0::2]
+    x2 = x[..., 1::2]
+
+    rotated = torch.stack((-x2, x1), dim=-1).flatten(-2)
+    return x * cos.repeat_interleave(2, dim=-1) + rotated * sin.repeat_interleave(2, dim=-1)
+
+class CausalSelfAttention(nn.Module):
+    def __init__(self, embed_dim=EMBED_DIM, num_heads=NUM_HEADS):
         super().__init__()
-
-        self.embedding = nn.Embedding(
-            vocabSize,
-            embedDim,
-            padding_idx=PAD_ID
-        )
-
-        self.posEmbed = nn.Embedding(maxLen, embedDim)
-
-    def forward(self, tokens):
-        B, T = tokens.shape
-
-        positions = torch.arange(T, device=tokens.device)
-
-        return (
-            self.embedding(tokens)
-            + self.posEmbed(positions).unsqueeze(0)
-        )
-
-class SelfAttention(nn.Module):
-    def __init__(
-        self,
-        embed_dim=EMBED_DIM,
-        num_heads=NUM_HEADS
-    ):
-        super().__init__()
-
         if embed_dim % num_heads != 0:
-            raise ValueError(
-                "Embedding dimension must be divisible by number of heads."
-            )
+            raise ValueError("Embedding dimension must be divisible by number of heads.")
 
         self.num_heads = num_heads
         self.head_dim = embed_dim // num_heads
-
-        self.query = nn.Linear(embed_dim, embed_dim)
-        self.key = nn.Linear(embed_dim, embed_dim)
-        self.value = nn.Linear(embed_dim, embed_dim)
-
-        self.output = nn.Linear(embed_dim, embed_dim)
         self.scale = math.sqrt(self.head_dim)
 
-    def forward(self, x):
+        self.qkv = nn.Linear(embed_dim, 3 * embed_dim, bias=False)
+        self.output = nn.Linear(embed_dim, embed_dim, bias=False)
+
+    def forward(self, x, cos, sin, kv_cache=None):
         B, T, D = x.shape
 
-        Q = self.query(x)
-        K = self.key(x)
-        V = self.value(x)
+        qkv = self.qkv(x).view(B, T, 3, self.num_heads, self.head_dim)
+        Q, K, V = qkv.unbind(dim=2)
 
-        Q = Q.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
-        K = K.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
-        V = V.view(B, T, self.num_heads, self.head_dim).transpose(1, 2)
+        Q = Q.transpose(1, 2)
+        K = K.transpose(1, 2)
+        V = V.transpose(1, 2)
 
-        scores = Q @ K.transpose(-2, -1)
-        scores = scores / self.scale
+        offset = 0 if kv_cache is None else kv_cache[0].size(2)
+        Q = apply_rope(Q, cos, sin, offset=offset)
+        K = apply_rope(K, cos, sin, offset=offset)
 
-        mask = torch.triu(
-            torch.ones(T, T, device=x.device, dtype=torch.bool),
-            diagonal=1
-        )
+        if kv_cache is not None:
+            K = torch.cat([kv_cache[0], K], dim=2)
+            V = torch.cat([kv_cache[1], V], dim=2)
+        new_cache = (K, V)
 
-        scores = scores.masked_fill(mask, float("-inf"))
 
-        attentionWeights = torch.softmax(scores, dim=-1)
+        if x.device.type == "cuda":
+            out = F.scaled_dot_product_attention(Q, K, V, is_causal=(T > 1))
+        else:
+            scores = (Q @ K.transpose(-2, -1)) / self.scale
+            if T > 1:
+                S = K.size(2)
+                mask = torch.ones((T, S), device=x.device, dtype=torch.bool).triu(diagonal=S - T + 1)
+                scores = scores.masked_fill(mask, float("-inf"))
+            attn_weights = torch.softmax(scores, dim=-1)
+            out = attn_weights @ V
 
-        output = attentionWeights @ V
+        out = out.transpose(1, 2).contiguous().view(B, T, D)
+        return self.output(out), new_cache
 
-        output = output.transpose(1, 2).contiguous()
-        output = output.view(B, T, D)
-
-        return self.output(output)
-
-class FeedForward(nn.Module):
-    def __init__(
-        self,
-        embed_dim=EMBED_DIM,
-        hidden_dim=HIDDEN_DIM
-    ):
+class SwiGLUFeedForward(nn.Module):
+    def __init__(self, embed_dim=EMBED_DIM, hidden_dim=HIDDEN_DIM):
         super().__init__()
-
-        self.network = nn.Sequential(
-            nn.Linear(embed_dim, hidden_dim),
-            nn.GELU(),
-            nn.Linear(hidden_dim, embed_dim)
-        )
+        self.gate_up = nn.Linear(embed_dim, 2 * hidden_dim, bias=False)
+        self.down = nn.Linear(hidden_dim, embed_dim, bias=False)
 
     def forward(self, x):
-        return self.network(x)
+        gate, up = self.gate_up(x).chunk(2, dim=-1)
+        return self.down(F.silu(gate) * up)
 
 class TransformerBlock(nn.Module):
-    def __init__(
-        self,
-        embed_dim=EMBED_DIM,
-        hidden_dim=HIDDEN_DIM,
-        num_heads=NUM_HEADS
-    ):
+    def __init__(self, embed_dim=EMBED_DIM, hidden_dim=HIDDEN_DIM, num_heads=NUM_HEADS):
         super().__init__()
+        self.norm1 = nn.RMSNorm(embed_dim)
+        self.attn = CausalSelfAttention(embed_dim, num_heads)
+        self.norm2 = nn.RMSNorm(embed_dim)
+        self.feedForward = SwiGLUFeedForward(embed_dim, hidden_dim)
 
-        self.norm1 = nn.LayerNorm(embed_dim)
-        self.attn = SelfAttention(
-            embed_dim,
-            num_heads
-        )
-        self.norm2 = nn.LayerNorm(embed_dim)
-        self.feedForward = FeedForward(
-            embed_dim,
-            hidden_dim
-        )
-
-    def forward(self, x):
-        x = x + self.attn(self.norm1(x))
+    def forward(self, x, cos, sin, kv_cache=None):
+        attn_out, new_cache = self.attn(self.norm1(x), cos, sin, kv_cache=kv_cache)
+        x = x + attn_out
         x = x + self.feedForward(self.norm2(x))
-
-        return x
-
+        return x, new_cache
 
 class Rigel(nn.Module):
     def __init__(
@@ -153,60 +116,64 @@ class Rigel(nn.Module):
         num_heads=NUM_HEADS
     ):
         super().__init__()
-
         self.max_seq_len = max_seq_len
 
-        self.embeddings = TokenEmbedding(
-            vocab_size,
-            embed_dim,
-            max_seq_len
-        )
+        self.embeddings = nn.Embedding(vocab_size, embed_dim, padding_idx=PAD_ID)
 
-        self.blocks = nn.Sequential(*[
-            TransformerBlock(
-                embed_dim,
-                hidden_dim,
-                num_heads
-            )
+        self.blocks = nn.ModuleList([
+            TransformerBlock(embed_dim, hidden_dim, num_heads)
             for _ in range(num_layers)
         ])
 
-        self.final_norm = nn.LayerNorm(embed_dim)
+        self.final_norm = nn.RMSNorm(embed_dim)
+        self.output = nn.Linear(embed_dim, vocab_size, bias=False)
 
-        self.output = nn.Linear(
-            embed_dim,
-            vocab_size
+        cos, sin = precompute_rope_freqs(
+            embed_dim // num_heads, max_seq_len
         )
+        self.register_buffer("rope_cos", cos, persistent=False)
+        self.register_buffer("rope_sin", sin, persistent=False)
 
-    def forward(self, tokens):
-        if tokens.size(1) > self.max_seq_len:
-            raise ValueError("Input exceeds maximum sequence length.")
+        self.apply(self._init_weights)
+        self.output.weight = self.embeddings.weight
 
-        x = self.embeddings(tokens)
-        x = self.blocks(x)
-        x = self.final_norm(x)
+    def _init_weights(self, module):
+        if isinstance(module, nn.Linear):
+            nn.init.normal_(module.weight, mean=0.0, std=0.02)
+        elif isinstance(module, nn.Embedding):
+            nn.init.normal_(module.weight, mean=0.0, std=0.02)
+            if module.padding_idx is not None:
+                module.weight.data[module.padding_idx].zero_()
 
-        return self.output(x)
+    def forward(self, tokens, kv_caches=None):
+            past_len = 0 if not kv_caches or kv_caches[0] is None else kv_caches[0][0].size(2)
+            if past_len + tokens.size(1) > self.max_seq_len:
+                raise ValueError("Input exceeds maximum sequence length.")
 
+            x = self.embeddings(tokens)
+            new_caches = [] if kv_caches is not None else None
+
+            for i, block in enumerate(self.blocks):
+                layer_cache = kv_caches[i] if kv_caches is not None else None
+                x, updated_cache = block(x, self.rope_cos, self.rope_sin, kv_cache=layer_cache)
+                if new_caches is not None:
+                    new_caches.append(updated_cache)
+
+            x = self.final_norm(x)
+            logits = self.output(x)
+
+            if new_caches is not None:
+                return logits, new_caches
+            return logits
+    
     def loadModel(self, path, device="cpu"):
         if not os.path.isfile(path):
-            raise FileNotFoundError(
-                f"Checkpoint does not exist: {path}"
-            )
+            raise FileNotFoundError(f"Checkpoint does not exist: {path}")
 
         print("Loading progress...")
-
-        state = torch.load(
-            path,
-            map_location=device,
-            weights_only=True
-        )
-
+        state = torch.load(path, map_location=device, weights_only=True)
         self.load_state_dict(state)
-
         print("Loaded.")
-
-
 @torch.no_grad()
 def generate(
     model,
@@ -215,45 +182,55 @@ def generate(
     temperature=1.0,
     eos=EOS_ID,
     argmax=False,
-    top_k=None
+    top_k=None,
+    repetition_penalty=1.1,
+    penalty_window=128
 ):
     if temperature <= 0: raise ValueError("Temperature must be positive.")
+    if repetition_penalty <= 0: raise ValueError("Repetition penalty must be positive.")
 
     model.eval()
+    device_type = tokens.device.type
 
-    for _ in range(maxNewTokens):
+    with torch.autocast(device_type=device_type, dtype=torch.float16, enabled=device_type in ("cuda", "xpu")):
         context = tokens[:, -model.max_seq_len:]
+        logits, kv_caches = model(context, kv_caches=[None] * len(model.blocks))
 
-        logits = model(context)
-        logits = logits[:, -1, :]
-        logits = logits / temperature
+        for _ in range(maxNewTokens):
+            step_logits = logits[:, -1, :].clone()
 
-        logits[:, BOS_ID] = float("-inf")
-        logits[:, PAD_ID] = float("-inf")
+            if repetition_penalty != 1.0:
+                recent_tokens = tokens[:, -penalty_window:]
+                score = torch.gather(step_logits, 1, recent_tokens)
+                score = torch.where(score < 0, score * repetition_penalty, score / repetition_penalty)
+                step_logits.scatter_(1, recent_tokens, score)
 
-        if top_k is not None:
-            k = min(top_k, logits.size(-1))
+            step_logits = step_logits / temperature
+            step_logits[:, BOS_ID] = float("-inf")
+            step_logits[:, PAD_ID] = float("-inf")
 
-            if k < 1:
-                raise ValueError("top_k must be positive.")
+            if top_k is not None:
+                k = min(top_k, step_logits.size(-1))
+                if k < 1:
+                    raise ValueError("top_k must be positive.")
+                values, _ = torch.topk(step_logits, k, dim=-1)
+                threshold = values[:, -1].unsqueeze(-1)
+                step_logits[step_logits < threshold] = float("-inf")
 
-            values, _ = torch.topk(logits, k, dim=-1)
-            threshold = values[:, -1].unsqueeze(-1)
+            if argmax:
+                next_token = torch.argmax(step_logits, dim=-1, keepdim=True)
+            else:
+                probabilities = torch.softmax(step_logits, dim=-1)
+                next_token = torch.multinomial(probabilities, num_samples=1)
 
-            logits[logits < threshold] = float("-inf")
+            tokens = torch.cat([tokens, next_token], dim=1)
 
-        if argmax:
-            next_token = torch.argmax(
-                logits, dim=-1, keepdim=True
-            )
-        else:
-            probabilities = torch.softmax(logits, dim=-1)
-            next_token = torch.multinomial(
-                probabilities, num_samples=1
-            )
+            if next_token.item() == eos:
+                break
 
-        tokens = torch.cat([tokens, next_token], dim=1)
+            if kv_caches[0][0].size(2) >= model.max_seq_len:
+                kv_caches = [(k[:, :, 1:, :], v[:, :, 1:, :]) for k, v in kv_caches]
 
-        if next_token.item() == eos: break
+            logits, kv_caches = model(next_token, kv_caches=kv_caches)
 
     return tokens

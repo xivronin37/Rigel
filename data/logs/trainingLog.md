@@ -19,6 +19,7 @@ This log tracks the end-to-end development of **Rigel**, from a 125K-parameter b
 | **Rigel 3.1** | 31.7M | 250 books (19.7M tok) | `3.8321` | `4.0733` | Cut train/val overfitting gap from `0.74` down to `0.24` | **58.75** |
 | **Rigel 3.2** | 31.7M | 1,000 books (127M tok) | `3.8167` | `3.8961` | Added gradient accumulation (`3e-4` peak LR); `0.08` train/val gap | **49.21** |
 | **Rigel 3.3** | 31.7M | 1,000 books (127M tok) | `3.5497` | `3.6927` | Fine-tuning `6e-4` peak LR (best @ step 5,250); `-0.20` val loss  | **40.15** |
+| **Rigel 4** | 63.6M | 1,000 books (127M tok) |`3.1883` | `3.3952` | Upgraded to Nvidia T4 and `-0.3` val loss | **29.82** |
 
 ---
 
@@ -27,7 +28,8 @@ Full standardized prompt evaluations (`src/model/evalSuite.py`) for every checkp
 
 * **[Generation 1 Archive](../logs/gen1.md)** — Rigel 1.0 to 1.3 (125K params, byte-level experiments)
 * **[Generation 2 Archive](../logs/gen2.md)** — Rigel 2.0 to 2.4 (5.3M params, 1 to 48 books)
-* **[Generation 3 Archive](../logs/gen3.md)** — Rigel 3.0 to 3.3+ (31.7M params, C++ BPE tokenizer, 1,000 books)
+* **[Generation 3 Archive](../logs/gen3.md)** — Rigel 3.0 to 3.3+ (31.7M params, 1,000 books)
+* **[Generation 4 Archive](../logs/gen4.md)** — Rigel 4.0+ (63.6M params, C++ BPE tokenizer, 1,000 books)
 
 ---
 
