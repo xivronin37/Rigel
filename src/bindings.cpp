@@ -9,10 +9,13 @@ PYBIND11_MODULE(rigel_cpp, m) {
 
     py::class_<Tokenizer>(m, "Tokenizer")
         .def(py::init<>())
-        .def("encode", &Tokenizer::encode,
-             py::arg("text"),
-             py::arg("addBos") = true,
-             py::arg("addEos") = false)
+        .def("encode",
+        &Tokenizer::encode,
+        py::arg("text"),
+        py::arg("addBos") = true,
+        py::arg("addEos") = false,
+        py::call_guard<py::gil_scoped_release>()
+        )
         .def("decode", [](const Tokenizer& self, const std::vector<int64_t>& tokens, bool skipSpecial) {
             return py::bytes(self.decode(tokens, skipSpecial));
         }, py::arg("tokens"), py::arg("skipSpecial") = true)

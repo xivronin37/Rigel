@@ -1,0 +1,452 @@
+{
+  "books": [
+    {
+      "id": 14355,
+      "filename": "pg_14355.txt",
+      "characters": 482908,
+      "sha256": "dbffd90ee0b3ad8cab8b65f955074f9929f0e0e7c678a2f803d63771bf394ab8",
+      "url": "https://www.gutenberg.org/ebooks/14355"
+    },
+    {
+      "id": 32131,
+      "filename": "pg_32131.txt",
+      "characters": 26721,
+      "sha256": "95ec851f3cc4fc950893eaba0e720f16ee6515f8cb70b296088b5481ce026f1f",
+      "url": "https://www.gutenberg.org/ebooks/32131"
+    },
+    {
+      "id": 6013,
+      "filename": "pg_6013.txt",
+      "characters": 588015,
+      "sha256": "5254b42ecf0556ba27bf8900fabdc2781e0b90ebd81d28adb0812d67d1603aba",
+      "url": "https://www.gutenberg.org/ebooks/6013"
+    },
+    {
+      "id": 41490,
+      "filename": "pg_41490.txt",
+      "characters": 57727,
+      "sha256": "799c130b690a29657b3ad3032061cc526ca4c639ef388a70cb89046aaffc04e2",
+      "url": "https://www.gutenberg.org/ebooks/41490"
+    },
+    {
+      "id": 65666,
+      "filename": "pg_65666.txt",
+      "characters": 20807,
+      "sha256": "5e89d5f174fc1f633331c35b828fc81c5b5b6fc88997c90437c0b21ceac33a94",
+      "url": "https://www.gutenberg.org/ebooks/65666"
+    },
+    {
+      "id": 12239,
+      "filename": "pg_12239.txt",
+      "characters": 411097,
+      "sha256": "accdc4be5273643658733bb5e59de7fa0f5c844d5222509258e21ed2d64137be",
+      "url": "https://www.gutenberg.org/ebooks/12239"
+    },
+    {
+      "id": 61514,
+      "filename": "pg_61514.txt",
+      "characters": 310892,
+      "sha256": "0628c52f30ac9dee5384174a4a17805b6169335b3dde5d9a885299d3cf8fb9c9",
+      "url": "https://www.gutenberg.org/ebooks/61514"
+    },
+    {
+      "id": 22338,
+      "filename": "pg_22338.txt",
+      "characters": 287991,
+      "sha256": "952b958ee2066abe37dd2c6016b2dbe7772e2b47bf9c3e99f7ce1bc705962de9",
+      "url": "https://www.gutenberg.org/ebooks/22338"
+    },
+    {
+      "id": 25847,
+      "filename": "pg_25847.txt",
+      "characters": 286241,
+      "sha256": "d75a92feb0ec9423a262e4189a710fc3cbbaed83c2348c6ecfc68ff775785f96",
+      "url": "https://www.gutenberg.org/ebooks/25847"
+    },
+    {
+      "id": 18054,
+      "filename": "pg_18054.txt",
+      "characters": 207488,
+      "sha256": "4e202bc91fb9e85708fe0707cb4e62e26ff699050c2acf78c58aebe3b42a28e1",
+      "url": "https://www.gutenberg.org/ebooks/18054"
+    },
+    {
+      "id": 40004,
+      "filename": "pg_40004.txt",
+      "characters": 508493,
+      "sha256": "466eb3524946b1125316055b412830c0b14cefba70e209faaae5ae998c0a9dae",
+      "url": "https://www.gutenberg.org/ebooks/40004"
+    },
+    {
+      "id": 9780,
+      "filename": "pg_9780.txt",
+      "characters": 564073,
+      "sha256": "e8a77ffe3ce9ffc216b2fae405e45e8a11113c4af11141e22da5d2ba6839e7a7",
+      "url": "https://www.gutenberg.org/ebooks/9780"
+    },
+    {
+      "id": 17028,
+      "filename": "pg_17028.txt",
+      "characters": 301133,
+      "sha256": "a9979a6928217f9a84f47f8d516c944e474d4dbb5b52c18563d1befe298e14bb",
+      "url": "https://www.gutenberg.org/ebooks/17028"
+    },
+    {
+      "id": 23515,
+      "filename": "pg_23515.txt",
+      "characters": 41821,
+      "sha256": "02a3285fce97fa0971bd0da3d070bb844c1c90ac8e23f289d22211d177e277a9",
+      "url": "https://www.gutenberg.org/ebooks/23515"
+    },
+    {
+      "id": 24301,
+      "filename": "pg_24301.txt",
+      "characters": 310825,
+      "sha256": "193786e3245d8f18f33dceacb24377a3cc4e295f14556b5c4955bdc7edb139bd",
+      "url": "https://www.gutenberg.org/ebooks/24301"
+    },
+    {
+      "id": 1834,
+      "filename": "pg_1834.txt",
+      "characters": 83407,
+      "sha256": "d2aff113750ac8c994c1005ac2cb536c6d083eb0deefd98ce65bb51ed5031140",
+      "url": "https://www.gutenberg.org/ebooks/1834"
+    },
+    {
+      "id": 59174,
+      "filename": "pg_59174.txt",
+      "characters": 53786,
+      "sha256": "28e1ba2486554c9ac9fced04794da9484f883904866143f9787e1cf43bb900a4",
+      "url": "https://www.gutenberg.org/ebooks/59174"
+    },
+    {
+      "id": 75240,
+      "filename": "pg_75240.txt",
+      "characters": 441338,
+      "sha256": "4aa943d697cc015200d87657e335f6e315c63c650d8fb4ec78d8b0b4d37304bb",
+      "url": "https://www.gutenberg.org/ebooks/75240"
+    },
+    {
+      "id": 78726,
+      "filename": "pg_78726.txt",
+      "characters": 20247,
+      "sha256": "671d43a729632e9219209bff48ed924c48249d0005c51fe1e94434c814efdeb4",
+      "url": "https://www.gutenberg.org/ebooks/78726"
+    },
+    {
+      "id": 60272,
+      "filename": "pg_60272.txt",
+      "characters": 365879,
+      "sha256": "aee54fb172b8e8dba87cbf7c471dae9d8e4e3ff2d74d9798d1f5fa8e8da5b3ab",
+      "url": "https://www.gutenberg.org/ebooks/60272"
+    },
+    {
+      "id": 26475,
+      "filename": "pg_26475.txt",
+      "characters": 402540,
+      "sha256": "4bdfac7e7589900fe0db9d3c0c5f9b44e0f91ab0a3732be42a6bbb609021655e",
+      "url": "https://www.gutenberg.org/ebooks/26475"
+    },
+    {
+      "id": 521,
+      "filename": "pg_521.txt",
+      "characters": 621411,
+      "sha256": "020464f8205700d4480b1fea83c716543a091e8a052a062c0c7fed4f0d1d663d",
+      "url": "https://www.gutenberg.org/ebooks/521"
+    },
+    {
+      "id": 50842,
+      "filename": "pg_50842.txt",
+      "characters": 20933,
+      "sha256": "abb3f8cf180ded4967bc88b3ca7849eb7514423b08d411b80e9599a3c9932205",
+      "url": "https://www.gutenberg.org/ebooks/50842"
+    },
+    {
+      "id": 468,
+      "filename": "pg_468.txt",
+      "characters": 344564,
+      "sha256": "21288f6c1b5393bae82fee521a078e11812f148485615571405921f6ec7a46ed",
+      "url": "https://www.gutenberg.org/ebooks/468"
+    },
+    {
+      "id": 33499,
+      "filename": "pg_33499.txt",
+      "characters": 379458,
+      "sha256": "6d2bf136996fecbbe3b935edf1c5062fb4ace8787b5b07530a376a562cb8a9f4",
+      "url": "https://www.gutenberg.org/ebooks/33499"
+    },
+    {
+      "id": 66161,
+      "filename": "pg_66161.txt",
+      "characters": 354430,
+      "sha256": "f5475b014c9f6a86066efa5f7177e9fac0c7943b6f9c056081f80b5ab41d431c",
+      "url": "https://www.gutenberg.org/ebooks/66161"
+    },
+    {
+      "id": 74549,
+      "filename": "pg_74549.txt",
+      "characters": 781372,
+      "sha256": "76abc323d781b2813cd289c5294a710325880a387cf9dcab2155b9f4ba7afc94",
+      "url": "https://www.gutenberg.org/ebooks/74549"
+    },
+    {
+      "id": 64125,
+      "filename": "pg_64125.txt",
+      "characters": 251339,
+      "sha256": "16eec7fd7a8e85bee5a70c03efe3bd5d67d00a7aa21afd8e5abe6ad46a0f7699",
+      "url": "https://www.gutenberg.org/ebooks/64125"
+    },
+    {
+      "id": 32847,
+      "filename": "pg_32847.txt",
+      "characters": 75763,
+      "sha256": "d81f0d112aa0f80970980385988e37e0adb87b3198547e2665187e52a6de236b",
+      "url": "https://www.gutenberg.org/ebooks/32847"
+    },
+    {
+      "id": 78043,
+      "filename": "pg_78043.txt",
+      "characters": 380933,
+      "sha256": "ed2ee4b34cafdc1fa7efd180ed964e340d77f4e3337acbfe2cca3b62d367e1fd",
+      "url": "https://www.gutenberg.org/ebooks/78043"
+    },
+    {
+      "id": 20229,
+      "filename": "pg_20229.txt",
+      "characters": 327031,
+      "sha256": "b1147035786520345e35a9bb2f8580a4d31f0fc0f241128c960baf5cc39dd2dd",
+      "url": "https://www.gutenberg.org/ebooks/20229"
+    },
+    {
+      "id": 73952,
+      "filename": "pg_73952.txt",
+      "characters": 65107,
+      "sha256": "499a235ee6580dbf41d3228555ff4621f203f2d86cfea048902cf5583def32ce",
+      "url": "https://www.gutenberg.org/ebooks/73952"
+    },
+    {
+      "id": 27908,
+      "filename": "pg_27908.txt",
+      "characters": 575052,
+      "sha256": "1e99f96cce068a5d7596debba5e39dd7e2300afc7baedf97dd28eb2a3376ac83",
+      "url": "https://www.gutenberg.org/ebooks/27908"
+    },
+    {
+      "id": 15989,
+      "filename": "pg_15989.txt",
+      "characters": 240478,
+      "sha256": "c60e2f8a3b3d999b46754745f7b7e8365ed152cfac211406f867b3cfe8d21497",
+      "url": "https://www.gutenberg.org/ebooks/15989"
+    },
+    {
+      "id": 53134,
+      "filename": "pg_53134.txt",
+      "characters": 432307,
+      "sha256": "d915984a37f863caff3f5a0966fe96af13147b199bd9ebff655faa494eecdebe",
+      "url": "https://www.gutenberg.org/ebooks/53134"
+    },
+    {
+      "id": 10371,
+      "filename": "pg_10371.txt",
+      "characters": 415519,
+      "sha256": "c4b8f51bc0e4ea0f5a39d7140d33a3b5eb36286da3b7cd936d6230f2a6896831",
+      "url": "https://www.gutenberg.org/ebooks/10371"
+    },
+    {
+      "id": 32213,
+      "filename": "pg_32213.txt",
+      "characters": 22564,
+      "sha256": "1fd5f2fa8ecc9792dee3ecbc9c8c3a64b5533148c8a35cb7c7c667a84bf37160",
+      "url": "https://www.gutenberg.org/ebooks/32213"
+    },
+    {
+      "id": 30989,
+      "filename": "pg_30989.txt",
+      "characters": 289956,
+      "sha256": "1ba7841f000953a9f24effb908642868d0b3e77876c9fc936a7569b53c2195f1",
+      "url": "https://www.gutenberg.org/ebooks/30989"
+    },
+    {
+      "id": 68548,
+      "filename": "pg_68548.txt",
+      "characters": 114686,
+      "sha256": "494f85c8c19668daa530e5f5c9d055d25662b5ceb28c7ae4163e033a5541e8c2",
+      "url": "https://www.gutenberg.org/ebooks/68548"
+    },
+    {
+      "id": 39340,
+      "filename": "pg_39340.txt",
+      "characters": 374076,
+      "sha256": "bf93651c08273fcd1e32939c3436c6b8550b3b4f62851f3bfa59361f7d30c590",
+      "url": "https://www.gutenberg.org/ebooks/39340"
+    },
+    {
+      "id": 71459,
+      "filename": "pg_71459.txt",
+      "characters": 237034,
+      "sha256": "16ac6155ad58f86f2eafaadd8bdbe6cb8ed15aa91e3e1c364f56217aed20c9f1",
+      "url": "https://www.gutenberg.org/ebooks/71459"
+    },
+    {
+      "id": 68164,
+      "filename": "pg_68164.txt",
+      "characters": 268525,
+      "sha256": "e646705ddfa7b8bb4c9342c6e98622264f90166aa9104a126731d0bf9fc6da07",
+      "url": "https://www.gutenberg.org/ebooks/68164"
+    },
+    {
+      "id": 64480,
+      "filename": "pg_64480.txt",
+      "characters": 33650,
+      "sha256": "dc8e81f66cd0f7f91b0d521d87ea73206741335b1629aaacb05d8a0381a75577",
+      "url": "https://www.gutenberg.org/ebooks/64480"
+    },
+    {
+      "id": 73586,
+      "filename": "pg_73586.txt",
+      "characters": 24088,
+      "sha256": "8be0e5e8940b30500c4ab8472e280f81d1961494ad89fec3bca4781afc65ed77",
+      "url": "https://www.gutenberg.org/ebooks/73586"
+    },
+    {
+      "id": 56356,
+      "filename": "pg_56356.txt",
+      "characters": 403108,
+      "sha256": "ee7a044a55dc47f524c880285192967126059d97daefceb5fa5a1765d0dbd0cf",
+      "url": "https://www.gutenberg.org/ebooks/56356"
+    },
+    {
+      "id": 33466,
+      "filename": "pg_33466.txt",
+      "characters": 484164,
+      "sha256": "39f96caf792ba0c43793ee0018693ea2f7b2a472a8f255e381e8009338b70784",
+      "url": "https://www.gutenberg.org/ebooks/33466"
+    },
+    {
+      "id": 30683,
+      "filename": "pg_30683.txt",
+      "characters": 20481,
+      "sha256": "afee4a76502614f33009b9ab4f8b7abf489f7ad83a5558c889948009553c53ef",
+      "url": "https://www.gutenberg.org/ebooks/30683"
+    },
+    {
+      "id": 22869,
+      "filename": "pg_22869.txt",
+      "characters": 49198,
+      "sha256": "92639814bafe62afc89b574b1ee55e993972c2a6ac0c9888f225fed333418f71",
+      "url": "https://www.gutenberg.org/ebooks/22869"
+    },
+    {
+      "id": 60248,
+      "filename": "pg_60248.txt",
+      "characters": 401108,
+      "sha256": "2d5a8f55b8cb1d0200d17087c8ca871a22beed70d8ecbd938b402dc098199306",
+      "url": "https://www.gutenberg.org/ebooks/60248"
+    },
+    {
+      "id": 29902,
+      "filename": "pg_29902.txt",
+      "characters": 966249,
+      "sha256": "24ec2147ff7c7237d9a55f848a43685d20eba3966ede4d408233a1c849307253",
+      "url": "https://www.gutenberg.org/ebooks/29902"
+    },
+    {
+      "id": 1951,
+      "filename": "pg_1951.txt",
+      "characters": 300528,
+      "sha256": "99c4c1cc8f320145f1fac88da8ae362ba2600238b0ba80c7089fa5f89d4b50bb",
+      "url": "https://www.gutenberg.org/ebooks/1951"
+    },
+    {
+      "id": 9853,
+      "filename": "pg_9853.txt",
+      "characters": 436880,
+      "sha256": "95d1423f09de188587cc5801f773cc68113b59920bdf667c812e891459ff077b",
+      "url": "https://www.gutenberg.org/ebooks/9853"
+    },
+    {
+      "id": 6849,
+      "filename": "pg_6849.txt",
+      "characters": 329188,
+      "sha256": "dfafd2e6c87a9cf0e05e581457fb0623b3080f47c0ee5c25b3caec5796fce7a3",
+      "url": "https://www.gutenberg.org/ebooks/6849"
+    },
+    {
+      "id": 68182,
+      "filename": "pg_68182.txt",
+      "characters": 375781,
+      "sha256": "433c9aa842416799e2686d4c9b57e7de6c7befc03663f03c2d0958564f7a03a6",
+      "url": "https://www.gutenberg.org/ebooks/68182"
+    },
+    {
+      "id": 30700,
+      "filename": "pg_30700.txt",
+      "characters": 56008,
+      "sha256": "1ebb70950c4cd7adbdce0ad75f7043e4e176e6383b296af8dc7c968faa0f21cb",
+      "url": "https://www.gutenberg.org/ebooks/30700"
+    },
+    {
+      "id": 30004,
+      "filename": "pg_30004.txt",
+      "characters": 20776,
+      "sha256": "a93fe25d9806b692fd1bd002dfe3f7c5b0922b98506099fcd7c37b6334457a52",
+      "url": "https://www.gutenberg.org/ebooks/30004"
+    },
+    {
+      "id": 75760,
+      "filename": "pg_75760.txt",
+      "characters": 430091,
+      "sha256": "75fb56d2edf3c5478314f2dc225a65ca482073bec61d3e950ffd359fc4f6206f",
+      "url": "https://www.gutenberg.org/ebooks/75760"
+    },
+    {
+      "id": 68002,
+      "filename": "pg_68002.txt",
+      "characters": 80714,
+      "sha256": "6816122f4581556c9c5df57964aeebf5b4f142650a9fa647e3ef7ba8030f2315",
+      "url": "https://www.gutenberg.org/ebooks/68002"
+    },
+    {
+      "id": 68615,
+      "filename": "pg_68615.txt",
+      "characters": 35431,
+      "sha256": "c5e30f1e4885d70443f7e5f3db7918f6b4ef0fac740a328c1f44dd62501e2b16",
+      "url": "https://www.gutenberg.org/ebooks/68615"
+    },
+    {
+      "id": 74550,
+      "filename": "pg_74550.txt",
+      "characters": 786601,
+      "sha256": "f7014abbbb58404f12db2897746bf4bf9dae9dbf7926f27fc0d6f9c79e64939c",
+      "url": "https://www.gutenberg.org/ebooks/74550"
+    },
+    {
+      "id": 12859,
+      "filename": "pg_12859.txt",
+      "characters": 482916,
+      "sha256": "a4633fa763f64f6135ce6e9daeb84e39a698512cf38c2ef32d36e88b353e19cb",
+      "url": "https://www.gutenberg.org/ebooks/12859"
+    },
+    {
+      "id": 62076,
+      "filename": "pg_62076.txt",
+      "characters": 53744,
+      "sha256": "9446e631f94045c50de911ac808570790ac31aea5c4fe59276155eb10d63195c",
+      "url": "https://www.gutenberg.org/ebooks/62076"
+    },
+    {
+      "id": 16890,
+      "filename": "pg_16890.txt",
+      "characters": 459974,
+      "sha256": "b602ee3ec4de14dfbf9bf2c5939d348577bae7c129b9c28abcf821eaf1859937",
+      "url": "https://www.gutenberg.org/ebooks/16890"
+    },
+    {
+      "id": 79666,
+      "filename": "pg_79666.txt",
+      "characters": 420407,
+      "sha256": "03ad1f5fbdf6931bb50b64533717df40942bf6e387c5b8bc7c31f7f195fd97b3",
+      "url": "https://www.gutenberg.org/ebooks/79666"
+    }
+  ]
+}

@@ -7,11 +7,11 @@ import torch.nn as nn
 
 VOCAB_SIZE = 4099
 
-EMBED_DIM = 256
-NUM_HEADS = 4
-NUM_LAYERS = 4
-HIDDEN_DIM = 1024
-MAX_SEQ_LEN = 256
+EMBED_DIM = 384
+NUM_HEADS = 6
+NUM_LAYERS = 16
+HIDDEN_DIM = 1536
+MAX_SEQ_LEN = 512
 
 BOS_ID = 4096
 EOS_ID = 4097
@@ -213,7 +213,9 @@ def generate(
     tokens,
     maxNewTokens=100,
     temperature=1.0,
-    eos=EOS_ID
+    eos=EOS_ID,
+    argmax=False,
+    top_k=None
 ):
     if temperature <= 0: raise ValueError("Temperature must be positive.")
 
@@ -224,23 +226,33 @@ def generate(
 
         logits = model(context)
         logits = logits[:, -1, :]
-
         logits = logits / temperature
 
         logits[:, BOS_ID] = float("-inf")
         logits[:, PAD_ID] = float("-inf")
 
-        probabilities = torch.softmax(logits, dim=-1)
+        if top_k is not None:
+            k = min(top_k, logits.size(-1))
 
-        next_token = torch.multinomial(
-            probabilities,
-            num_samples=1
-        )
+            if k < 1:
+                raise ValueError("top_k must be positive.")
 
-        tokens = torch.cat(
-            [tokens, next_token],
-            dim=1
-        )
+            values, _ = torch.topk(logits, k, dim=-1)
+            threshold = values[:, -1].unsqueeze(-1)
+
+            logits[logits < threshold] = float("-inf")
+
+        if argmax:
+            next_token = torch.argmax(
+                logits, dim=-1, keepdim=True
+            )
+        else:
+            probabilities = torch.softmax(logits, dim=-1)
+            next_token = torch.multinomial(
+                probabilities, num_samples=1
+            )
+
+        tokens = torch.cat([tokens, next_token], dim=1)
 
         if next_token.item() == eos: break
 
