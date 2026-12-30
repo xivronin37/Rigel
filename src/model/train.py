@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import shutil
 import dataBuilder
+import cosmopediaBuilder
 
 from model import Rigel
 
@@ -33,15 +34,21 @@ LOCAL_CHECKPOINT_DIR = (
 )
 
 TOKENIZER_PATH = INPUT_DIR / "rigel_tokenizer.bin"
-CHECKPOINT_PATH = INPUT_DIR / "rigel_checkpoint.pt"
+DEFAULT_CHECKPOINT_PATH = INPUT_DIR / "rigel_4.pt"
+if not DEFAULT_CHECKPOINT_PATH.is_file():
+    DEFAULT_CHECKPOINT_PATH = INPUT_DIR / "rigel_checkpoint.pt"
+
+CHECKPOINT_PATH = Path(
+    os.environ.get("RIGEL_CHECKPOINT_PATH", DEFAULT_CHECKPOINT_PATH)
+)
 CACHE_PATH = INPUT_DIR / "rigel_token_cache.pt"
 OUTPUT_CACHE_PATH = OUTPUT_DIR / "rigel_token_cache.pt"
+COSMOPEDIA_CACHE_PATH = OUTPUT_DIR / "rigel_cosmopedia_token_cache.pt"
 BEST_CHECKPOINT_PATH = LOCAL_CHECKPOINT_DIR / "rigel_best.pt"
-FINAL_CHECKPOINT_PATH = OUTPUT_DIR / "rigel_3_4.pt"
+FINAL_CHECKPOINT_PATH = OUTPUT_DIR / "rigel_4.1.pt"
 
 BLOCK_SIZE = 512
 VOCAB_SIZE = 4099
-EVAL_BATCHES = 25
 
 RETRAIN_BPE = False
 
@@ -53,16 +60,21 @@ else:
     device = torch.device("cpu")
 
 if device.type == "cuda":
-    BATCH_SIZE = 16
-    GRAD_ACCUM_STEPS = 2
+    BATCH_SIZE = 32
+    GRAD_ACCUM_STEPS = 1
+    EVAL_BATCHES = 13
 else:
     BATCH_SIZE = 8
     GRAD_ACCUM_STEPS = 4
+    EVAL_BATCHES = 25
 
 MAX_STEPS = 6000
 EVAL_INTERVAL = 250
 PATIENCE = 24
 LEARNING_RATE = 1e-4
+LITERARY_FRACTION = 0.65
+COSMOPEDIA_FRACTION = 0.35
+COSMOPEDIA_TOKEN_BUDGET = 72_000_000
 
 DEFAULT_CORPUS_PATH = INPUT_DIR / "data" / "rigel_corpus.bin"
 if not DEFAULT_CORPUS_PATH.is_file():
@@ -89,8 +101,7 @@ def autocast_context(enabled=True):
 
 corpus = dataBuilder.loadCorpus()
 
-if len(corpus) < 7:
-    raise RuntimeError("At least 7 books are required.")
+if len(corpus) < 7: raise RuntimeError("At least 7 books are required.")
 
 rng = random.Random(42)
 rng.shuffle(corpus)
@@ -116,10 +127,10 @@ val_documents = [
     for book in val_books
 ]
 
-def calculate_fingerprint():
+def calculate_fingerprint(version=b"RIGEL_DATASET_CACHE_V2"):
     hasher = hashlib.sha256()
 
-    hasher.update(b"RIGEL_DATASET_CACHE_V3")
+    hasher.update(version)
     hasher.update(str(BLOCK_SIZE).encode())
     hasher.update(str(VOCAB_SIZE).encode())
 
@@ -185,11 +196,34 @@ def create_tokenizer():
 
     return rigel_cpp.Tokenizer()
 
+def build_flat_split(sequences):
+    document_offsets = []
+    valid_counts = []
+    offset = 0
+
+    for sequence in sequences:
+        valid_count = len(sequence) - BLOCK_SIZE
+        if valid_count <= 0:
+            raise RuntimeError(
+                "A document is too short for the configured context length."
+            )
+
+        document_offsets.append(offset)
+        valid_counts.append(valid_count)
+        offset += len(sequence)
+
+    return (
+        torch.cat(sequences),
+        torch.tensor(document_offsets, dtype=torch.long),
+        torch.tensor(valid_counts, dtype=torch.long)
+    )
+
 def initialize_dataset(retrain_bpe=False):
     global tokenizer, train_sequences, val_sequences
     global train_token_count, val_token_count
-    global train_weights, val_weights
-    global train_max_starts, val_max_starts
+    global train_data, val_data
+    global train_doc_offsets, val_doc_offsets
+    global train_valid_counts, val_valid_counts
 
     tokenizer = None
 
@@ -202,7 +236,11 @@ def initialize_dataset(retrain_bpe=False):
 
         print("Tokenizer saved.")
 
-    fingerprint = calculate_fingerprint()
+    valid_fingerprints = {
+        calculate_fingerprint(b"RIGEL_DATASET_CACHE_V3"),
+        calculate_fingerprint(b"RIGEL_DATASET_CACHE_V2"),
+        calculate_fingerprint(b"RIGEL_DATASET_CACHE_V1"),
+    }
 
     cache_valid = False
 
@@ -224,7 +262,7 @@ def initialize_dataset(retrain_bpe=False):
                     weights_only=True
                 )
 
-                if cache["fingerprint"] == fingerprint:
+                if cache["fingerprint"] in valid_fingerprints:
                     train_sequences = cache["train_sequences"]
                     val_sequences = cache["val_sequences"]
 
@@ -274,99 +312,220 @@ def initialize_dataset(retrain_bpe=False):
     train_token_count = sum(len(s) for s in train_sequences)
     val_token_count = sum(len(s) for s in val_sequences)
 
-    train_weights = torch.tensor(
-        [len(s) - BLOCK_SIZE for s in train_sequences],
-        dtype=torch.float
+    train_data, train_doc_offsets, train_valid_counts = build_flat_split(
+        train_sequences
     )
-
-    val_weights = torch.tensor(
-        [len(s) - BLOCK_SIZE for s in val_sequences],
-        dtype=torch.float
+    val_data, val_doc_offsets, val_valid_counts = build_flat_split(
+        val_sequences
     )
-    train_max_starts = [len(s) - BLOCK_SIZE for s in train_sequences]
-    val_max_starts = [len(s) - BLOCK_SIZE for s in val_sequences]
 
 initialize_dataset(retrain_bpe=RETRAIN_BPE)
 
+del corpus, train_books, val_books, train_documents, val_documents
+del train_sequences, val_sequences
+
+cosmopedia_train_sequences, cosmopedia_val_sequences = (
+    cosmopediaBuilder.load_or_build_cache(
+        cache_paths=[
+            INPUT_DIR / COSMOPEDIA_CACHE_PATH.name,
+            COSMOPEDIA_CACHE_PATH
+        ],
+        output_path=COSMOPEDIA_CACHE_PATH,
+        tokenizer_path=TOKENIZER_PATH,
+        tokenizer_factory=create_tokenizer,
+        block_size=BLOCK_SIZE,
+        vocab_size=VOCAB_SIZE,
+        token_budget=COSMOPEDIA_TOKEN_BUDGET
+    )
+)
+cosmopedia_train_token_count = sum(
+    len(sequence) for sequence in cosmopedia_train_sequences
+)
+cosmopedia_val_token_count = sum(
+    len(sequence) for sequence in cosmopedia_val_sequences
+)
+
+(
+    cosmopedia_train_data,
+    cosmopedia_train_doc_offsets,
+    cosmopedia_train_valid_counts
+) = build_flat_split(cosmopedia_train_sequences)
+(
+    cosmopedia_val_data,
+    cosmopedia_val_doc_offsets,
+    cosmopedia_val_valid_counts
+) = build_flat_split(cosmopedia_val_sequences)
+
+del cosmopedia_train_sequences, cosmopedia_val_sequences
+
 print("\nDataset statistics:")
-print(f"Training documents: {len(train_sequences)}")
-print(f"Validation documents: {len(val_sequences)}")
+print(f"Training documents: {len(train_doc_offsets)}")
+print(f"Validation documents: {len(val_doc_offsets)}")
 print(f"Training tokens: {train_token_count:,}")
 print(f"Validation tokens: {val_token_count:,}")
 print(f"Total tokens: {train_token_count + val_token_count:,}")
+print(f"Cosmopedia training tokens: {cosmopedia_train_token_count:,}")
+print(f"Cosmopedia validation tokens: {cosmopedia_val_token_count:,}")
+print(f"Cosmopedia token budget: {COSMOPEDIA_TOKEN_BUDGET:,}")
 
-def getBatch(split):
-    if split == "train":
-        sequences = train_sequences
-        weights = train_weights
-        max_starts = train_max_starts
-    else:
-        sequences = val_sequences
-        weights = val_weights
-        max_starts = val_max_starts
+OFFSETS = torch.arange(BLOCK_SIZE + 1, dtype=torch.long).unsqueeze(0)
+MIXTURE_CYCLE = (
+    ([0] * 21 + [1] * 11) * 4
+    + [0] * 20
+    + [1] * 12
+)
+training_sample_cursor = 0
 
-    selected = torch.multinomial(
-        weights,
-        BATCH_SIZE,
+def sample_flat_windows(data, document_offsets, valid_counts, count):
+    if count == 0:
+        return torch.empty((0, BLOCK_SIZE + 1), dtype=torch.long)
+
+    document_indices = torch.multinomial(
+        valid_counts.to(dtype=torch.float),
+        count,
         replacement=True
     )
+    selected_counts = valid_counts[document_indices]
+    local_starts = (
+        torch.rand(count) * selected_counts
+    ).to(dtype=torch.long)
+    local_starts = torch.minimum(local_starts, selected_counts - 1)
+    starts = document_offsets[document_indices] + local_starts
+    return data[starts.unsqueeze(1) + OFFSETS]
 
-    x_batch = []
-    y_batch = []
+def build_fixed_eval_batches(
+    data,
+    document_offsets,
+    valid_counts,
+    seed
+):
+    generator = torch.Generator(device="cpu")
+    generator.manual_seed(seed)
+    sample_count = BATCH_SIZE * EVAL_BATCHES
 
-    for document_index in selected.tolist():
-        source = sequences[document_index]
-        start = random.randrange(max_starts[document_index])
-
-        x_batch.append(source[start:start + BLOCK_SIZE])
-        y_batch.append(source[start + 1:start + BLOCK_SIZE + 1])
-
-    x = torch.stack(x_batch)
-    y = torch.stack(y_batch)
+    document_indices = torch.multinomial(
+        valid_counts.to(dtype=torch.float),
+        sample_count,
+        replacement=True,
+        generator=generator
+    )
+    selected_counts = valid_counts[document_indices]
+    local_starts = (
+        torch.rand(sample_count, generator=generator) * selected_counts
+    ).to(dtype=torch.long)
+    local_starts = torch.minimum(local_starts, selected_counts - 1)
+    starts = document_offsets[document_indices] + local_starts
+    windows = data[starts.unsqueeze(1) + OFFSETS]
+    batches = list(windows.split(BATCH_SIZE))
 
     if device.type == "cuda":
-        x = x.pin_memory().to(device, non_blocking=True)
-        y = y.pin_memory().to(device, non_blocking=True)
-    else:
-        x = x.to(device)
-        y = y.to(device)
+        batches = [batch.pin_memory() for batch in batches]
 
-    return x, y
+    return batches
+
+def getBatch(split):
+    global training_sample_cursor
+
+    if split != "train":
+        raise ValueError(f"Unsupported training split: {split}")
+
+    selected_sources = [
+        MIXTURE_CYCLE[(training_sample_cursor + index) % len(MIXTURE_CYCLE)]
+        for index in range(BATCH_SIZE)
+    ]
+    training_sample_cursor = (
+        training_sample_cursor + BATCH_SIZE
+    ) % len(MIXTURE_CYCLE)
+
+    literary_count = selected_sources.count(0)
+    cosmopedia_count = BATCH_SIZE - literary_count
+
+    literary_batch = sample_flat_windows(
+        train_data,
+        train_doc_offsets,
+        train_valid_counts,
+        literary_count
+    )
+    cosmopedia_batch = sample_flat_windows(
+        cosmopedia_train_data,
+        cosmopedia_train_doc_offsets,
+        cosmopedia_train_valid_counts,
+        cosmopedia_count
+    )
+    batch = torch.cat((literary_batch, cosmopedia_batch))
+    batch = batch[torch.randperm(BATCH_SIZE)]
+
+    if device.type == "cuda":
+        batch = batch.pin_memory().to(device, non_blocking=True)
+    else:
+        batch = batch.to(device)
+
+    return batch[:, :-1], batch[:, 1:]
+
+literary_val_batches = build_fixed_eval_batches(
+    val_data,
+    val_doc_offsets,
+    val_valid_counts,
+    seed=42
+)
+cosmopedia_val_batches = build_fixed_eval_batches(
+    cosmopedia_val_data,
+    cosmopedia_val_doc_offsets,
+    cosmopedia_val_valid_counts,
+    seed=43
+)
 
 @torch.no_grad()
 def calculateLoss(model):
     model.eval()
-    results = {}
+    try:
+        results = {}
 
-    for split in ["train", "val"]:
-        total_loss = torch.zeros((), device=device)
+        for split_name, batches in [
+            ("literary", literary_val_batches),
+            ("cosmopedia", cosmopedia_val_batches)
+        ]:
+            total_loss = torch.zeros((), device=device)
 
-        with autocast_context():
-            for _ in range(EVAL_BATCHES):
-                x, y = getBatch(split)
+            with autocast_context():
+                for batch in batches:
+                    batch = batch.to(
+                        device,
+                        non_blocking=device.type == "cuda"
+                    )
+                    logits = model(batch[:, :-1])
+                    loss = F.cross_entropy(
+                        logits.reshape(-1, VOCAB_SIZE),
+                        batch[:, 1:].reshape(-1)
+                    )
+                    total_loss += loss
 
-                logits = model(x)
+            results[f"{split_name}_val_loss"] = (
+                total_loss / len(batches)
+            ).item()
 
-                loss = F.cross_entropy(
-                    logits.reshape(-1, VOCAB_SIZE),
-                    y.reshape(-1)
-                )
-
-                total_loss += loss
-
-        results[split] = (total_loss / EVAL_BATCHES).item()
-
-    model.train()
-    return results
+        results["combined_val_loss"] = (
+            LITERARY_FRACTION * results["literary_val_loss"]
+            + COSMOPEDIA_FRACTION * results["cosmopedia_val_loss"]
+        )
+        return results
+    finally:
+        model.train()
 
 def main():
     model = Rigel().to(device)
+    print(f"Initialization checkpoint: {CHECKPOINT_PATH}")
     model.loadModel(CHECKPOINT_PATH, device=device)
+
+    if device.type == "cuda":
+        torch.set_float32_matmul_precision("high")
+        model = torch.compile(model)
 
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=LEARNING_RATE,
-        weight_decay=0.01
+        weight_decay=0.01,
+        fused=(device.type == "cuda")
     )
 
     scaler = torch.amp.GradScaler(
@@ -413,9 +572,10 @@ def main():
         for step in range(MAX_STEPS + 1):
             if step % EVAL_INTERVAL == 0:
                 losses = calculateLoss(model)
-                train_loss = losses["train"]
-                val_loss = losses["val"]
-                if not math.isfinite(val_loss):
+                literary_val_loss = losses["literary_val_loss"]
+                cosmopedia_val_loss = losses["cosmopedia_val_loss"]
+                combined_val_loss = losses["combined_val_loss"]
+                if not math.isfinite(combined_val_loss):
                     raise RuntimeError("Validation loss is not finite.")
 
                 current_lr = scheduler.get_last_lr()[0]
@@ -423,12 +583,13 @@ def main():
                 print(
                     f"Step {step}: "
                     f"LR {current_lr:.7g}, "
-                    f"train loss {train_loss:.4f}, "
-                    f"val loss {val_loss:.4f}"
+                    f"literary val loss {literary_val_loss:.4f}, "
+                    f"Cosmopedia val loss {cosmopedia_val_loss:.4f}, "
+                    f"combined val loss {combined_val_loss:.4f}"
                 )
 
-                if val_loss < best_val_loss:
-                    best_val_loss = val_loss
+                if combined_val_loss < best_val_loss:
+                    best_val_loss = combined_val_loss
                     bad_evals = 0
 
                     checkpoint_model = getattr(model, "_orig_mod", model)
@@ -450,10 +611,9 @@ def main():
 
             optimizer.zero_grad(set_to_none=True)
 
-            with autocast_context():
-                for micro_step in range(GRAD_ACCUM_STEPS):
-                    x, y = getBatch("train")
-
+            for micro_step in range(GRAD_ACCUM_STEPS):
+                x, y = getBatch("train")
+                with autocast_context():
                     logits = model(x)
 
                     loss = F.cross_entropy(
@@ -461,10 +621,9 @@ def main():
                         y.reshape(-1)
                     )
 
-                    with autocast_context(enabled=False):
-                        scaler.scale(
-                            loss / GRAD_ACCUM_STEPS
-                        ).backward()
+                scaler.scale(
+                    loss / GRAD_ACCUM_STEPS
+                ).backward()
 
             scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(

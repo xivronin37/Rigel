@@ -1,5 +1,6 @@
 # Rigel 3
 72 books  
+Scaled to `31.7M` parameters  
 
 **PROMPT 1**:
 Elizabeth was surprised when she discovered that 

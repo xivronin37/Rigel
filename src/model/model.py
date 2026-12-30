@@ -20,7 +20,9 @@ def precompute_rope_freqs(head_dim: int, max_seq_len: int, theta: float = 10000.
     freqs = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
     positions = torch.arange(max_seq_len, dtype=torch.float32)
     angles = torch.outer(positions, freqs)
-    return torch.cos(angles), torch.sin(angles)
+    cos = torch.cos(angles).repeat_interleave(2, dim=-1)
+    sin = torch.sin(angles).repeat_interleave(2, dim=-1)
+    return cos, sin
 
 def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, offset: int = 0) -> torch.Tensor:
     # x: (B, num_heads, T, head_dim)
@@ -32,7 +34,7 @@ def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, offset: in
     x2 = x[..., 1::2]
 
     rotated = torch.stack((-x2, x1), dim=-1).flatten(-2)
-    return x * cos.repeat_interleave(2, dim=-1) + rotated * sin.repeat_interleave(2, dim=-1)
+    return x * cos + rotated * sin
 
 class CausalSelfAttention(nn.Module):
     def __init__(self, embed_dim=EMBED_DIM, num_heads=NUM_HEADS):
