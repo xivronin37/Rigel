@@ -64,8 +64,10 @@ void Tokenizer::train(
     const std::vector<std::string>& documents,
     int64_t targetVocabSize
 ) {
-    if (targetVocabSize < byteVocabSize || targetVocabSize > vocabSize - 3) {
-        throw std::invalid_argument("Invalid target vocabulary size.");
+    if (targetVocabSize != baseVocabSize) {
+        throw std::invalid_argument(
+            "Rigel 5 requires a base vocabulary of 8192 tokens."
+        );
     }
 
     merges.clear();
@@ -252,6 +254,13 @@ void Tokenizer::train(
                 );
             }
         }
+
+    }
+
+    if (static_cast<int64_t>(tokenBytes.size()) != targetVocabSize) {
+        throw std::runtime_error(
+            "Tokenizer training could not reach the requested vocabulary size."
+        );
     }
 }
 
@@ -353,7 +362,7 @@ uint32_t readU32(std::ifstream& file) {
 
 void Tokenizer::save(const std::string& path) const {
     if (tokenBytes.size() < byteVocabSize ||
-        tokenBytes.size() > vocabSize - 3 ||
+        tokenBytes.size() != vocabSize - 3 ||
         tokenBytes.size() != byteVocabSize + merges.size()) {
         throw std::runtime_error("Tokenizer is not in a valid trained state.");
     }
@@ -401,7 +410,7 @@ void Tokenizer::load(const std::string& path) {
         throw std::runtime_error("Unsupported BPE file version.");
 
     if (savedVocabSize != byteVocabSize + mergeCount ||
-        savedVocabSize > vocabSize - 3) {
+        savedVocabSize != vocabSize - 3) {
         throw std::runtime_error("Invalid BPE vocabulary size.");
     }
 

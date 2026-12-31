@@ -8,11 +8,12 @@
 class Tokenizer {
 public:
     static constexpr int64_t byteVocabSize = 256;
-    static constexpr int64_t vocabSize = 4099;
+    static constexpr int64_t baseVocabSize = 8192;
+    static constexpr int64_t vocabSize = baseVocabSize + 3;
 
-    static constexpr int64_t BOS = 4096;
-    static constexpr int64_t EOS = 4097;
-    static constexpr int64_t PAD = 4098;
+    static constexpr int64_t BOS = baseVocabSize;
+    static constexpr int64_t EOS = baseVocabSize + 1;
+    static constexpr int64_t PAD = baseVocabSize + 2;
 
     std::vector<int64_t> encode(
         std::string_view text,
@@ -27,7 +28,7 @@ public:
 
     void train(
         const std::vector<std::string>& documents,
-        int64_t targetVocabSize = 4096
+        int64_t targetVocabSize = baseVocabSize
     );
 
     void save(const std::string& path) const;

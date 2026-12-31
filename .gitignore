@@ -20,5 +20,14 @@ rigel-xpu/
 texts/
 evaluation_results.txt
 
+# Misc
+data/python-edu/.cache/
 
+
+
+
+*.parquet
+*.pt
+*.bin
+data/python-edu/
 

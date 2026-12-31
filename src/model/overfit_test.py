@@ -5,7 +5,7 @@ import torch
 import torch.nn.functional as F
 import rigel_cpp
 
-from model import Rigel
+from model import PADDED_VOCAB_SIZE, Rigel
 
 if torch.cuda.is_available():
     device = torch.device("cuda")
@@ -16,10 +16,8 @@ else:
 
 BATCH_SIZE = 8
 BLOCK_SIZE = 256
-VOCAB_SIZE = 4099
-
 tokenizer = rigel_cpp.Tokenizer()
-tokenizer.load("rigel_tokenizer.bin")
+tokenizer.load("rigel_5_tokenizer.bin")
 
 book_paths = sorted(Path("data/books").glob("*.txt"))
 if len(book_paths) < 7:
@@ -60,7 +58,7 @@ print("Initial loss:")
 with torch.no_grad():
     logits = model(x)
     loss = F.cross_entropy(
-        logits.reshape(-1, VOCAB_SIZE),
+        logits.reshape(-1, PADDED_VOCAB_SIZE),
         y.reshape(-1)
     )
     print(loss.item())
@@ -70,7 +68,7 @@ for step in range(2001):
     logits = model(x)
 
     loss = F.cross_entropy(
-        logits.reshape(-1, VOCAB_SIZE),
+        logits.reshape(-1, PADDED_VOCAB_SIZE),
         y.reshape(-1)
     )
 

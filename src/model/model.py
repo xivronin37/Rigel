@@ -4,17 +4,20 @@ import torch.nn as nn
 import torch.nn.functional as F
 import math
 
-VOCAB_SIZE = 4099
+BASE_VOCAB_SIZE = 8192
+ACTUAL_VOCAB_SIZE = BASE_VOCAB_SIZE + 3
+PADDED_VOCAB_SIZE = 8256
+VOCAB_SIZE = ACTUAL_VOCAB_SIZE
 
-EMBED_DIM = 640
-NUM_HEADS = 10
-NUM_LAYERS = 12
-HIDDEN_DIM = 1792
-MAX_SEQ_LEN = 512
+EMBED_DIM = 768
+NUM_HEADS = 12
+NUM_LAYERS = 16
+HIDDEN_DIM = 2048
+MAX_SEQ_LEN = 1024
 
-BOS_ID = 4096
-EOS_ID = 4097
-PAD_ID = 4098
+BOS_ID = BASE_VOCAB_SIZE
+EOS_ID = BASE_VOCAB_SIZE + 1
+PAD_ID = BASE_VOCAB_SIZE + 2
 
 def precompute_rope_freqs(head_dim: int, max_seq_len: int, theta: float = 10000.0):
     freqs = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
@@ -70,12 +73,41 @@ class CausalSelfAttention(nn.Module):
 
 
         if x.device.type == "cuda":
-            out = F.scaled_dot_product_attention(Q, K, V, is_causal=(T > 1))
+            if offset == 0:
+                out = F.scaled_dot_product_attention(
+                    Q,
+                    K,
+                    V,
+                    is_causal=True
+                )
+            elif T == 1:
+                out = F.scaled_dot_product_attention(
+                    Q,
+                    K,
+                    V,
+                    is_causal=False
+                )
+            else:
+                causal_mask = torch.ones(
+                    (T, K.size(2)),
+                    device=x.device,
+                    dtype=torch.bool
+                ).tril(diagonal=offset)
+                out = F.scaled_dot_product_attention(
+                    Q,
+                    K,
+                    V,
+                    attn_mask=causal_mask
+                )
         else:
             scores = (Q @ K.transpose(-2, -1)) / self.scale
             if T > 1:
                 S = K.size(2)
-                mask = torch.ones((T, S), device=x.device, dtype=torch.bool).triu(diagonal=S - T + 1)
+                mask = torch.ones(
+                    (T, S),
+                    device=x.device,
+                    dtype=torch.bool
+                ).triu(diagonal=S - T + 1)
                 scores = scores.masked_fill(mask, float("-inf"))
             attn_weights = torch.softmax(scores, dim=-1)
             out = attn_weights @ V
@@ -110,7 +142,8 @@ class TransformerBlock(nn.Module):
 class Rigel(nn.Module):
     def __init__(
         self,
-        vocab_size=VOCAB_SIZE,
+        vocab_size=ACTUAL_VOCAB_SIZE,
+        padded_vocab_size=PADDED_VOCAB_SIZE,
         embed_dim=EMBED_DIM,
         hidden_dim=HIDDEN_DIM,
         max_seq_len=MAX_SEQ_LEN,
@@ -118,9 +151,20 @@ class Rigel(nn.Module):
         num_heads=NUM_HEADS
     ):
         super().__init__()
-        self.max_seq_len = max_seq_len
+        if vocab_size > padded_vocab_size:
+            raise ValueError("Padded vocabulary must cover the actual vocabulary.")
+        if PAD_ID >= vocab_size:
+            raise ValueError("Actual vocabulary must contain the special tokens.")
 
-        self.embeddings = nn.Embedding(vocab_size, embed_dim, padding_idx=PAD_ID)
+        self.max_seq_len = max_seq_len
+        self.vocab_size = vocab_size
+        self.padded_vocab_size = padded_vocab_size
+
+        self.embeddings = nn.Embedding(
+            padded_vocab_size,
+            embed_dim,
+            padding_idx=PAD_ID
+        )
 
         self.blocks = nn.ModuleList([
             TransformerBlock(embed_dim, hidden_dim, num_heads)
@@ -128,7 +172,7 @@ class Rigel(nn.Module):
         ])
 
         self.final_norm = nn.RMSNorm(embed_dim)
-        self.output = nn.Linear(embed_dim, vocab_size, bias=False)
+        self.output = nn.Linear(embed_dim, padded_vocab_size, bias=False)
 
         cos, sin = precompute_rope_freqs(
             embed_dim // num_heads, max_seq_len
@@ -148,25 +192,36 @@ class Rigel(nn.Module):
                 module.weight.data[module.padding_idx].zero_()
 
     def forward(self, tokens, kv_caches=None):
-            past_len = 0 if not kv_caches or kv_caches[0] is None else kv_caches[0][0].size(2)
-            if past_len + tokens.size(1) > self.max_seq_len:
-                raise ValueError("Input exceeds maximum sequence length.")
+        past_len = (
+            0
+            if not kv_caches or kv_caches[0] is None
+            else kv_caches[0][0].size(2)
+        )
+        if past_len + tokens.size(1) > self.max_seq_len:
+            raise ValueError("Input exceeds maximum sequence length.")
 
-            x = self.embeddings(tokens)
-            new_caches = [] if kv_caches is not None else None
+        x = self.embeddings(tokens)
+        new_caches = [] if kv_caches is not None else None
 
-            for i, block in enumerate(self.blocks):
-                layer_cache = kv_caches[i] if kv_caches is not None else None
-                x, updated_cache = block(x, self.rope_cos, self.rope_sin, kv_cache=layer_cache)
-                if new_caches is not None:
-                    new_caches.append(updated_cache)
-
-            x = self.final_norm(x)
-            logits = self.output(x)
-
+        for i, block in enumerate(self.blocks):
+            layer_cache = kv_caches[i] if kv_caches is not None else None
+            x, updated_cache = block(
+                x,
+                self.rope_cos,
+                self.rope_sin,
+                kv_cache=layer_cache
+            )
             if new_caches is not None:
-                return logits, new_caches
-            return logits
+                new_caches.append(updated_cache)
+
+        x = self.final_norm(x)
+        logits = self.output(x)
+        if self.vocab_size < self.padded_vocab_size:
+            logits[..., self.vocab_size:] = float("-inf")
+
+        if new_caches is not None:
+            return logits, new_caches
+        return logits
     
     def loadModel(self, path, device="cpu"):
         if not os.path.isfile(path):
@@ -190,6 +245,7 @@ def generate(
 ):
     if temperature <= 0: raise ValueError("Temperature must be positive.")
     if repetition_penalty <= 0: raise ValueError("Repetition penalty must be positive.")
+    if tokens.size(0) != 1: raise ValueError("Generation currently supports batch size 1.")
 
     model.eval()
     device_type = tokens.device.type
@@ -227,12 +283,18 @@ def generate(
 
             tokens = torch.cat([tokens, next_token], dim=1)
 
-            if next_token.item() == eos:
-                break
+            if next_token.item() == eos: break
 
             if kv_caches[0][0].size(2) >= model.max_seq_len:
-                kv_caches = [(k[:, :, 1:, :], v[:, :, 1:, :]) for k, v in kv_caches]
-
-            logits, kv_caches = model(next_token, kv_caches=kv_caches)
+                context = tokens[:, -(model.max_seq_len - 128):]
+                logits, kv_caches = model(
+                    context,
+                    kv_caches=[None] * len(model.blocks)
+                )
+            else:
+                logits, kv_caches = model(
+                    next_token,
+                    kv_caches=kv_caches
+                )
 
     return tokens

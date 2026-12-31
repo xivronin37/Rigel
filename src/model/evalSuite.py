@@ -4,9 +4,27 @@ from pathlib import Path
 from model import Rigel, generate
 import rigel_cpp
 
-CHECKPOINT_PATH = "rigel_4.2.pt"
-TOKENIZER_PATH = "rigel_tokenizer.bin"
+CHECKPOINT_PATH = "rigel_5.pt"
+TOKENIZER_PATH = "rigel_5_tokenizer.bin"
 OUTPUT_PATH = "evaluation_results.txt"
+
+path = Path(CHECKPOINT_PATH)
+
+print("Exists:", path.exists())
+print("Size:", path.stat().st_size / (1024**2), "MB")
+print("Modified:", path.stat().st_mtime)
+
+import zipfile
+
+print("Valid ZIP:", zipfile.is_zipfile(CHECKPOINT_PATH))
+
+checkpoint = torch.load(
+    CHECKPOINT_PATH,
+    map_location="cpu",
+    weights_only=True
+)
+
+print("Checkpoint loaded successfully")
 
 MAX_NEW_TOKENS = 160
 SEED = 42
@@ -27,123 +45,172 @@ model.eval()
 tokenizer = rigel_cpp.Tokenizer()
 tokenizer.load(TOKENIZER_PATH)
 
-
-
 PROMPTS = [
     # ============================================================
     # LITERARY GENERATION
     # ============================================================
 
-    # 1. Dialogue and character consistency
+    # 1. Dialogue, characterization, and subtext
     (
-        '"You told me the eastern gate had been sealed for twenty years," '
-        "Margaret said, setting the photograph on the desk. "
-        '"Then perhaps you can explain why the man standing beside it '
-        'is wearing your coat." Thomas studied the photograph carefully, '
-        "but his expression did not change. "
+        '"You said the laboratory had been empty since the evacuation," '
+        'Miriam said, placing a dust-covered photograph on the table. '
+        '"Then why are there three cups of fresh coffee in the room?" '
+        'Dr. Hale looked at the photograph, then quietly closed the door. '
     ),
 
-    # 2. Narrative continuity and mystery
+    # 2. Narrative continuity, mystery, and causal development
     (
-        "The expedition had been travelling north for three days when "
-        "the compass began pointing south. They checked it against the "
-        "spare instruments, examined the map, and even retraced their "
-        "steps. Every instrument gave the same result. Then the radio "
-        "operator reported that "
+        "The research vessel had received no transmissions for eleven "
+        "days when its instruments suddenly detected a signal from "
+        "beneath the ocean floor. The signal repeated at precisely "
+        "seventeen-second intervals, and its structure appeared "
+        "remarkably similar to the vessel's own communications. "
+        "When the crew transmitted a response, "
     ),
 
     # 3. Atmospheric description and scene development
     (
-        "By the time Eleanor reached the abandoned railway station, "
-        "the last light had disappeared behind the hills. The platform "
-        "was covered in leaves, and the station clock had stopped. "
-        "She was certain the building had been empty for decades, "
-        "until she noticed "
+        "Rain had been falling over the city since before sunrise. "
+        "Inside the railway terminal, the departure boards flickered "
+        "between destinations, although no trains had arrived for "
+        "hours. A young woman stood alone beside platform six, "
+        "holding a ticket dated forty years earlier. "
+        "When the station clock began moving backwards, "
     ),
 
-    # 4. Action and physical continuity
+    # 4. Character psychology and long-range narrative tension
     (
-        "Daniel heard the stable door slam behind him. Before he could "
-        "turn, the frightened horse tore across the yard, dragging the "
-        "broken reins behind it. He climbed over the fence and ran "
-        "towards the road, where "
-    ),
-
-    # 5. Character psychology and subtext
-    (
-        '"I am glad you came," Eleanor said, carefully folding the '
-        "letter and placing it beneath her teacup. Her brother had "
-        "known her for thirty years, and he recognized the gesture "
-        "immediately. She only hid letters when "
-    ),
-
-    # 6. Long-range narrative development
-    (
-        "Nobody in the village remembered when the old clock had "
-        "stopped. Its hands remained fixed at eleven minutes past "
-        "three, and every year on the anniversary, the villagers "
-        "heard it strike once. This year, however, "
+        '"You have spent twenty years preparing for this," Adrian said. '
+        '"I assumed you would be pleased." Clara examined the sealed '
+        'envelope in front of her. Everything they had planned depended '
+        'on what was written inside, yet she seemed reluctant to open it. '
+        'At last, she asked him a question he had never considered: '
     ),
 
     # ============================================================
-    # EDUCATIONAL / COSMOPEDIA-STYLE GENERATION
+    # EDUCATIONAL / GENERAL KNOWLEDGE GENERATION
     # ============================================================
 
-    # 7. Scientific explanation
+    # 5. Scientific explanation and causal reasoning
     (
-        "A common misconception about the human brain is that it "
-        "simply stores memories like files on a computer. In reality, "
-        "memory formation is a dynamic biological process involving "
-        "several interconnected regions. One particularly important "
-        "role is played by "
+        "A planet's atmosphere does considerably more than provide "
+        "the gases necessary for certain forms of life. It also "
+        "influences surface temperature, regulates the transfer of "
+        "energy, and protects the surface from some forms of radiation. "
+        "These effects depend on the atmosphere's composition and "
+        "structure. For example, "
     ),
 
-    # 8. Technical explanation
+    # 6. Mathematics and logical development
     (
-        "In computer science, a hash table is a data structure that "
-        "allows values to be retrieved using keys rather than "
-        "searching through every stored element. Its efficiency "
-        "comes from a process known as hashing, in which "
+        "A sequence is defined by the recurrence relation "
+        "a(n+1) = 3a(n) + 2, with an initial value of a(0) = 1. "
+        "The first few terms can be calculated by repeatedly applying "
+        "the recurrence relation. However, a more useful approach "
+        "is to derive an explicit formula for the nth term. "
+        "The recurrence can be rewritten by "
     ),
 
-    # 9. Historical exposition
+    # 7. Computer science and algorithmic explanation
     (
-        "The development of the printing press transformed European "
-        "society in ways that extended far beyond the production of "
-        "books. Before its widespread adoption, written works were "
-        "expensive and laborious to reproduce. The introduction of "
-        "movable type made it possible to "
+        "Consider a directed graph in which each vertex represents "
+        "a computer in a network and each edge represents a possible "
+        "communication path. Determining whether one computer can "
+        "reach another is a fundamental graph problem. Two common "
+        "approaches are breadth-first search and depth-first search. "
+        "Although both can traverse every reachable vertex, "
     ),
 
-    # 10. Educational prose and causal reasoning
+    # 8. Analytical exposition and technical trade-offs
     (
-        "Renewable energy sources are often described as alternatives "
-        "to fossil fuels, but their integration into an electrical "
-        "grid presents several engineering challenges. Solar and "
-        "wind power are variable sources, meaning that electricity "
-        "production depends partly on "
+        "Modern distributed systems are designed to operate across "
+        "multiple machines, allowing applications to handle workloads "
+        "that would overwhelm a single computer. However, distributing "
+        "computation introduces additional challenges involving "
+        "communication, synchronization, and failure recovery. "
+        "One particularly important consequence is "
     ),
 
-    # 11. Structured explanatory writing
+    # ============================================================
+    # PROGRAMMING / CODE GENERATION
+    # ============================================================
+
+    # 9. Algorithms and dynamic programming
     (
-        "Learning a new programming language involves more than "
-        "memorizing its syntax. A programmer must also understand "
-        "how the language organizes data, handles errors, and "
-        "executes instructions. One effective way to develop this "
-        "understanding is to "
+        "def longest_increasing_subsequence(nums):\n"
+        "    if not nums:\n"
+        "        return 0\n"
+        "\n"
+        "    tails = []\n"
+        "    for num in nums:\n"
+        "        left, right = 0, len(tails)\n"
+        "        while left < right:\n"
+        "            mid = (left + right) // 2\n"
+        "            if tails[mid] < num:\n"
+        "                left = mid + 1\n"
+        "            else:\n"
+        "                right = mid\n"
     ),
 
-    # 12. Analytical essay continuation
+    # 10. Data processing and algorithm implementation
     (
-        "Technological progress is frequently measured by the "
-        "efficiency of new inventions, but efficiency alone does "
-        "not determine whether a technology benefits society. "
-        "To understand its broader consequences, it is necessary "
-        "to consider "
+        "def merge_intervals(intervals):\n"
+        "    intervals.sort(key=lambda interval: interval[0])\n"
+        "    merged = []\n"
+        "\n"
+        "    for start, end in intervals:\n"
+        "        if not merged or merged[-1][1] < start:\n"
+        "            merged.append([start, end])\n"
+        "        else:\n"
+        "            merged[-1][1] = max(merged[-1][1], end)\n"
+        "\n"
+        "    return merged\n"
+        "\n"
+        "def normalize_intervals(intervals):\n"
+        "    "
+    ),
+
+    # 11. Object-oriented programming and data structures
+    (
+        "from collections import OrderedDict\n"
+        "\n"
+        "class LRUCache:\n"
+        "    def __init__(self, capacity):\n"
+        "        self.capacity = capacity\n"
+        "        self.cache = OrderedDict()\n"
+        "\n"
+        "    def get(self, key):\n"
+        "        if key not in self.cache:\n"
+        "            return -1\n"
+        "\n"
+        "        self.cache.move_to_end(key)\n"
+        "        return self.cache[key]\n"
+        "\n"
+        "    def put(self, key, value):\n"
+        "        "
+    ),
+
+    # 12. Multi-component software design
+    (
+        "from dataclasses import dataclass\n"
+        "from typing import Optional\n"
+        "import heapq\n"
+        "\n"
+        "@dataclass\n"
+        "class Task:\n"
+        "    task_id: int\n"
+        "    priority: int\n"
+        "    description: str\n"
+        "\n"
+        "class TaskScheduler:\n"
+        "    def __init__(self):\n"
+        "        self.tasks = {}\n"
+        "        self.queue = []\n"
+        "\n"
+        "    def add_task(self, task: Task) -> None:\n"
+        "        "
     ),
 ]
-
-
 
 # Sampling configurations
 CONFIGS = [

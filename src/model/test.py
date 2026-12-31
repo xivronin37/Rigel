@@ -28,10 +28,10 @@ else:
 # ]
 
 model = Rigel().to(device)
-Rigel.loadModel(model, "rigel_checkpoint.pt")
+Rigel.loadModel(model, "rigel_5.pt")
 
 tokenizer = rigel_cpp.Tokenizer()
-tokenizer.load("rigel_tokenizer.bin")
+tokenizer.load("rigel_5_tokenizer.bin")
 
 while True:
     prompt = input("You: ")

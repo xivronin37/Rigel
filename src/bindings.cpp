@@ -21,7 +21,7 @@ PYBIND11_MODULE(rigel_cpp, m) {
         }, py::arg("tokens"), py::arg("skipSpecial") = true)
         .def("train", &Tokenizer::train,
         py::arg("documents"),
-        py::arg("targetVocabSize") = 4096)
+        py::arg("targetVocabSize") = Tokenizer::baseVocabSize)
         .def("save", &Tokenizer::save, py::arg("path"))
         .def("load", &Tokenizer::load, py::arg("path"));
 

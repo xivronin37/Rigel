@@ -13,9 +13,24 @@ import shutil
 import dataBuilder
 import cosmopediaBuilder
 
-from model import Rigel
+from model import (
+    ACTUAL_VOCAB_SIZE,
+    BASE_VOCAB_SIZE,
+    MAX_SEQ_LEN,
+    PADDED_VOCAB_SIZE,
+    Rigel
+)
 
 import time
+import torch.distributed as dist
+from torch.nn.parallel import DistributedDataParallel as DDP
+
+RANK = int(os.environ.get("RANK", 0))
+LOCAL_RANK = int(os.environ.get("LOCAL_RANK", 0))
+WORLD_SIZE = int(os.environ.get("WORLD_SIZE", 1))
+IS_DDP = WORLD_SIZE > 1
+IS_MAIN_PROCESS = RANK == 0
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 INPUT_DIR = Path(os.environ.get("RIGEL_INPUT_DIR", PROJECT_ROOT))
@@ -33,26 +48,28 @@ LOCAL_CHECKPOINT_DIR = (
     else OUTPUT_DIR
 )
 
-TOKENIZER_PATH = INPUT_DIR / "rigel_tokenizer.bin"
-DEFAULT_CHECKPOINT_PATH = INPUT_DIR / "rigel_4.pt"
-if not DEFAULT_CHECKPOINT_PATH.is_file():
-    DEFAULT_CHECKPOINT_PATH = INPUT_DIR / "rigel_checkpoint.pt"
-
-CHECKPOINT_PATH = Path(
-    os.environ.get("RIGEL_CHECKPOINT_PATH", DEFAULT_CHECKPOINT_PATH)
-)
-CACHE_PATH = INPUT_DIR / "rigel_token_cache.pt"
-OUTPUT_CACHE_PATH = OUTPUT_DIR / "rigel_token_cache.pt"
-COSMOPEDIA_CACHE_PATH = OUTPUT_DIR / "rigel_cosmopedia_token_cache.pt"
-BEST_CHECKPOINT_PATH = LOCAL_CHECKPOINT_DIR / "rigel_best.pt"
-FINAL_CHECKPOINT_PATH = OUTPUT_DIR / "rigel_4.1.pt"
-
-BLOCK_SIZE = 512
-VOCAB_SIZE = 4099
-
 RETRAIN_BPE = False
+TOKENIZER_PATH = INPUT_DIR / "rigel_5_tokenizer.bin"
+ACTIVE_TOKENIZER_PATH = (
+    OUTPUT_DIR / TOKENIZER_PATH.name
+    if RETRAIN_BPE
+    else TOKENIZER_PATH
+)
+CACHE_PATH = INPUT_DIR / "rigel_5_token_cache.pt"
+OUTPUT_CACHE_PATH = OUTPUT_DIR / "rigel_5_token_cache.pt"
+COSMOPEDIA_CACHE_PATH = OUTPUT_DIR / "rigel_5_cosmopedia_token_cache.pt"
+CODE_CACHE_PATH = OUTPUT_DIR / "rigel_5_python_edu_token_cache.pt"
+BEST_CHECKPOINT_PATH = LOCAL_CHECKPOINT_DIR / "rigel_5_best.pt"
+FINAL_CHECKPOINT_PATH = OUTPUT_DIR / "rigel_5.pt"
 
-if torch.cuda.is_available():
+BLOCK_SIZE = MAX_SEQ_LEN
+VOCAB_SIZE = ACTUAL_VOCAB_SIZE
+
+if IS_DDP:
+    torch.cuda.set_device(LOCAL_RANK)
+    dist.init_process_group(backend="nccl")
+    device = torch.device("cuda", LOCAL_RANK)
+elif torch.cuda.is_available():
     device = torch.device("cuda")
 elif torch.xpu.is_available():
     device = torch.device("xpu")
@@ -60,21 +77,63 @@ else:
     device = torch.device("cpu")
 
 if device.type == "cuda":
-    BATCH_SIZE = 32
-    GRAD_ACCUM_STEPS = 1
-    EVAL_BATCHES = 13
+    BATCH_SIZE = 16
+    GRAD_ACCUM_STEPS = max(1, 2 // WORLD_SIZE)
+    EVAL_BATCHES = 26
+elif device.type == "xpu":
+    BATCH_SIZE = 2
+    GRAD_ACCUM_STEPS = 16
+    EVAL_BATCHES = 50
 else:
-    BATCH_SIZE = 8
-    GRAD_ACCUM_STEPS = 4
-    EVAL_BATCHES = 25
+    BATCH_SIZE = 1
+    GRAD_ACCUM_STEPS = 32
+    EVAL_BATCHES = 100
 
-MAX_STEPS = 6000
+
+MAX_STEPS = int(os.environ.get("RIGEL_MAX_STEPS", 10000))
 EVAL_INTERVAL = 250
 PATIENCE = 24
-LEARNING_RATE = 1e-4
-LITERARY_FRACTION = 0.65
+LEARNING_RATE = float(os.environ.get("RIGEL_LEARNING_RATE", 5e-4))
+
+
+CODE_FRACTION = 0.45
 COSMOPEDIA_FRACTION = 0.35
-COSMOPEDIA_TOKEN_BUDGET = 72_000_000
+LITERARY_FRACTION = 0.20
+TOKENIZER_SAMPLE_BYTES = 2_000_000
+CODE_TOKENIZER_SAMPLE_BYTES = int(TOKENIZER_SAMPLE_BYTES * CODE_FRACTION)
+COSMOPEDIA_TOKENIZER_SAMPLE_BYTES = int(
+    TOKENIZER_SAMPLE_BYTES * COSMOPEDIA_FRACTION
+)
+LITERARY_TOKENIZER_SAMPLE_BYTES = (
+    TOKENIZER_SAMPLE_BYTES
+    - CODE_TOKENIZER_SAMPLE_BYTES
+    - COSMOPEDIA_TOKENIZER_SAMPLE_BYTES
+)
+CODE_TOKEN_BUDGET = min(
+    120_000_000,
+    max(
+        100_000_000,
+        math.ceil(
+            MAX_STEPS
+            * BATCH_SIZE
+            * GRAD_ACCUM_STEPS
+            * BLOCK_SIZE
+            * CODE_FRACTION
+            / (1 - cosmopediaBuilder.VALIDATION_FRACTION)
+        )
+    )
+)
+COSMOPEDIA_TOKEN_BUDGET = max(
+    cosmopediaBuilder.TOKEN_BUDGET,
+    math.ceil(
+        MAX_STEPS
+        * BATCH_SIZE
+        * GRAD_ACCUM_STEPS
+        * BLOCK_SIZE
+        * COSMOPEDIA_FRACTION
+        / (1 - cosmopediaBuilder.VALIDATION_FRACTION)
+    )
+)
 
 DEFAULT_CORPUS_PATH = INPUT_DIR / "data" / "rigel_corpus.bin"
 if not DEFAULT_CORPUS_PATH.is_file():
@@ -149,15 +208,10 @@ def calculate_fingerprint(version=b"RIGEL_DATASET_CACHE_V2"):
                 metadata["sha256"].encode("utf-8")
             )
 
-    tokenizer_path = (
-        OUTPUT_DIR / TOKENIZER_PATH.name
-        if RETRAIN_BPE
-        else TOKENIZER_PATH
-    )
-    if not tokenizer_path.is_file():
-        raise FileNotFoundError(tokenizer_path)
+    if not ACTIVE_TOKENIZER_PATH.is_file():
+        raise FileNotFoundError(ACTIVE_TOKENIZER_PATH)
 
-    hasher.update(tokenizer_path.read_bytes())
+    hasher.update(ACTIVE_TOKENIZER_PATH.read_bytes())
 
     return hasher.hexdigest()
 
@@ -231,16 +285,42 @@ def initialize_dataset(retrain_bpe=False):
         print("\nTraining BPE tokenizer...")
 
         tokenizer = create_tokenizer()
-        tokenizer.train(train_documents, 4096)
-        tokenizer.save(str(OUTPUT_DIR / TOKENIZER_PATH.name))
+        code_bpe_documents = cosmopediaBuilder.collect_text_sample(
+            cosmopediaBuilder.stream_dataset(cosmopediaBuilder.CODE_CONFIG),
+            CODE_TOKENIZER_SAMPLE_BYTES,
+            "Python-edu",
+            training_only=True
+        )
+        cosmopedia_bpe_documents = cosmopediaBuilder.collect_text_sample(
+            cosmopediaBuilder.stream_dataset(cosmopediaBuilder.DATASET_CONFIG),
+            COSMOPEDIA_TOKENIZER_SAMPLE_BYTES,
+            "Cosmopedia",
+            training_only=True
+        )
+        literary_bpe_documents = cosmopediaBuilder.collect_text_sample(
+            ({"text": document} for document in train_documents),
+            LITERARY_TOKENIZER_SAMPLE_BYTES,
+            "Literary",
+            training_only=False
+        )
+        bpe_documents = (
+            code_bpe_documents
+            + cosmopedia_bpe_documents
+            + literary_bpe_documents
+        )
+        print(
+            f"Training BPE on {TOKENIZER_SAMPLE_BYTES:,} balanced "
+            "UTF-8 bytes (45% code, 35% Cosmopedia, 20% literary)."
+        )
+        tokenizer.train(bpe_documents, BASE_VOCAB_SIZE)
+        tokenizer.save(str(ACTIVE_TOKENIZER_PATH))
+        del bpe_documents, code_bpe_documents
+        del cosmopedia_bpe_documents, literary_bpe_documents
 
         print("Tokenizer saved.")
 
-    valid_fingerprints = {
-        calculate_fingerprint(b"RIGEL_DATASET_CACHE_V3"),
-        calculate_fingerprint(b"RIGEL_DATASET_CACHE_V2"),
-        calculate_fingerprint(b"RIGEL_DATASET_CACHE_V1"),
-    }
+    fingerprint = calculate_fingerprint(b"RIGEL5_DATASET_CACHE_V2")
+    valid_fingerprints = {fingerprint}
 
     cache_valid = False
 
@@ -281,8 +361,8 @@ def initialize_dataset(retrain_bpe=False):
     if not cache_valid:
         if tokenizer is None:
             tokenizer = create_tokenizer()
-            print(f"\nLoading BPE tokenizer: {TOKENIZER_PATH}")
-            tokenizer.load(str(TOKENIZER_PATH))
+            print(f"\nLoading BPE tokenizer: {ACTIVE_TOKENIZER_PATH}")
+            tokenizer.load(str(ACTIVE_TOKENIZER_PATH))
 
         print("\nEncoding training documents...")
 
@@ -331,18 +411,45 @@ cosmopedia_train_sequences, cosmopedia_val_sequences = (
             COSMOPEDIA_CACHE_PATH
         ],
         output_path=COSMOPEDIA_CACHE_PATH,
-        tokenizer_path=TOKENIZER_PATH,
+        tokenizer_path=ACTIVE_TOKENIZER_PATH,
         tokenizer_factory=create_tokenizer,
         block_size=BLOCK_SIZE,
         vocab_size=VOCAB_SIZE,
         token_budget=COSMOPEDIA_TOKEN_BUDGET
     )
 )
+
+python_edu_train_sequences, python_edu_val_sequences = (
+    cosmopediaBuilder.load_or_build_cache(
+        cache_paths=[
+            INPUT_DIR / CODE_CACHE_PATH.name,
+            CODE_CACHE_PATH
+        ],
+        output_path=CODE_CACHE_PATH,
+        tokenizer_path=ACTIVE_TOKENIZER_PATH,
+        tokenizer_factory=create_tokenizer,
+        block_size=BLOCK_SIZE,
+        vocab_size=VOCAB_SIZE,
+        token_budget=CODE_TOKEN_BUDGET,
+        dataset_config=cosmopediaBuilder.CODE_CONFIG,
+        source_name="Python-edu"
+    )
+)
+
 cosmopedia_train_token_count = sum(
     len(sequence) for sequence in cosmopedia_train_sequences
 )
+
 cosmopedia_val_token_count = sum(
     len(sequence) for sequence in cosmopedia_val_sequences
+)
+
+code_train_token_count = sum(
+    len(sequence) for sequence in python_edu_train_sequences
+)
+
+code_val_token_count = sum(
+    len(sequence) for sequence in python_edu_val_sequences
 )
 
 (
@@ -355,10 +462,24 @@ cosmopedia_val_token_count = sum(
     cosmopedia_val_doc_offsets,
     cosmopedia_val_valid_counts
 ) = build_flat_split(cosmopedia_val_sequences)
+(
+    code_train_data,
+    code_train_doc_offsets,
+    code_train_valid_counts
+) = build_flat_split(python_edu_train_sequences)
+(
+    code_val_data,
+    code_val_doc_offsets,
+    code_val_valid_counts
+) = build_flat_split(python_edu_val_sequences)
 
 del cosmopedia_train_sequences, cosmopedia_val_sequences
+del python_edu_train_sequences, python_edu_val_sequences
 
 print("\nDataset statistics:")
+print(f"Python-edu training tokens: {code_train_token_count:,}")
+print(f"Python-edu validation tokens: {code_val_token_count:,}")
+print(f"Python-edu token budget: {CODE_TOKEN_BUDGET:,}")
 print(f"Training documents: {len(train_doc_offsets)}")
 print(f"Validation documents: {len(val_doc_offsets)}")
 print(f"Training tokens: {train_token_count:,}")
@@ -369,11 +490,24 @@ print(f"Cosmopedia validation tokens: {cosmopedia_val_token_count:,}")
 print(f"Cosmopedia token budget: {COSMOPEDIA_TOKEN_BUDGET:,}")
 
 OFFSETS = torch.arange(BLOCK_SIZE + 1, dtype=torch.long).unsqueeze(0)
-MIXTURE_CYCLE = (
-    ([0] * 21 + [1] * 11) * 4
-    + [0] * 20
-    + [1] * 12
+_mixture_targets = (
+    round(160 * LITERARY_FRACTION),
+    round(160 * COSMOPEDIA_FRACTION),
+    round(160 * CODE_FRACTION)
 )
+_mixture_counts = [0, 0, 0]
+MIXTURE_CYCLE = []
+for _position in range(sum(_mixture_targets)):
+    _source = max(
+        range(len(_mixture_targets)),
+        key=lambda source: (
+            (_position + 1) * _mixture_targets[source]
+            / sum(_mixture_targets)
+            - _mixture_counts[source]
+        )
+    )
+    MIXTURE_CYCLE.append(_source)
+    _mixture_counts[_source] += 1
 training_sample_cursor = 0
 
 def sample_flat_windows(data, document_offsets, valid_counts, count):
@@ -437,22 +571,29 @@ def getBatch(split):
         training_sample_cursor + BATCH_SIZE
     ) % len(MIXTURE_CYCLE)
 
-    literary_count = selected_sources.count(0)
-    cosmopedia_count = BATCH_SIZE - literary_count
-
+    source_counts = [
+        selected_sources.count(source)
+        for source in range(3)
+    ]
     literary_batch = sample_flat_windows(
         train_data,
         train_doc_offsets,
         train_valid_counts,
-        literary_count
+        source_counts[0]
     )
     cosmopedia_batch = sample_flat_windows(
         cosmopedia_train_data,
         cosmopedia_train_doc_offsets,
         cosmopedia_train_valid_counts,
-        cosmopedia_count
+        source_counts[1]
     )
-    batch = torch.cat((literary_batch, cosmopedia_batch))
+    code_batch = sample_flat_windows(
+        code_train_data,
+        code_train_doc_offsets,
+        code_train_valid_counts,
+        source_counts[2]
+    )
+    batch = torch.cat((literary_batch, cosmopedia_batch, code_batch))
     batch = batch[torch.randperm(BATCH_SIZE)]
 
     if device.type == "cuda":
@@ -468,11 +609,19 @@ literary_val_batches = build_fixed_eval_batches(
     val_valid_counts,
     seed=42
 )
+
 cosmopedia_val_batches = build_fixed_eval_batches(
     cosmopedia_val_data,
     cosmopedia_val_doc_offsets,
     cosmopedia_val_valid_counts,
     seed=43
+)
+
+code_val_batches = build_fixed_eval_batches(
+    code_val_data,
+    code_val_doc_offsets,
+    code_val_valid_counts,
+    seed=44
 )
 
 @torch.no_grad()
@@ -483,7 +632,8 @@ def calculateLoss(model):
 
         for split_name, batches in [
             ("literary", literary_val_batches),
-            ("cosmopedia", cosmopedia_val_batches)
+            ("cosmopedia", cosmopedia_val_batches),
+            ("python_edu", code_val_batches)
         ]:
             total_loss = torch.zeros((), device=device)
 
@@ -495,7 +645,7 @@ def calculateLoss(model):
                     )
                     logits = model(batch[:, :-1])
                     loss = F.cross_entropy(
-                        logits.reshape(-1, VOCAB_SIZE),
+                        logits.reshape(-1, PADDED_VOCAB_SIZE),
                         batch[:, 1:].reshape(-1)
                     )
                     total_loss += loss
@@ -507,15 +657,20 @@ def calculateLoss(model):
         results["combined_val_loss"] = (
             LITERARY_FRACTION * results["literary_val_loss"]
             + COSMOPEDIA_FRACTION * results["cosmopedia_val_loss"]
+            + CODE_FRACTION * results["python_edu_val_loss"]
         )
         return results
     finally:
         model.train()
 
 def main():
+    torch.manual_seed(42 + RANK)
     model = Rigel().to(device)
-    print(f"Initialization checkpoint: {CHECKPOINT_PATH}")
-    model.loadModel(CHECKPOINT_PATH, device=device)
+    if IS_MAIN_PROCESS:
+        print(f"Initializing Rigel 5 from scratch (world_size={WORLD_SIZE}).")
+
+    if IS_DDP:
+        model = DDP(model, device_ids=[LOCAL_RANK])
 
     if device.type == "cuda":
         torch.set_float32_matmul_precision("high")
@@ -574,6 +729,7 @@ def main():
                 losses = calculateLoss(model)
                 literary_val_loss = losses["literary_val_loss"]
                 cosmopedia_val_loss = losses["cosmopedia_val_loss"]
+                python_edu_val_loss = losses["python_edu_val_loss"]
                 combined_val_loss = losses["combined_val_loss"]
                 if not math.isfinite(combined_val_loss):
                     raise RuntimeError("Validation loss is not finite.")
@@ -585,6 +741,7 @@ def main():
                     f"LR {current_lr:.7g}, "
                     f"literary val loss {literary_val_loss:.4f}, "
                     f"Cosmopedia val loss {cosmopedia_val_loss:.4f}, "
+                    f"Python-edu val loss {python_edu_val_loss:.4f}, "
                     f"combined val loss {combined_val_loss:.4f}"
                 )
 
@@ -598,6 +755,12 @@ def main():
                         BEST_CHECKPOINT_PATH
                     )
                     best_checkpoint_saved = True
+
+                    if IS_MAIN_PROCESS:
+                        raw_model = getattr(model, "_orig_mod", model)
+                        raw_model = getattr(raw_model, "module", raw_model)
+                        torch.save(raw_model.state_dict(), BEST_CHECKPOINT_PATH)
+                        print(f"New best checkpoint saved locally: {BEST_CHECKPOINT_PATH}")
 
                     print(f"New best checkpoint saved locally: {BEST_CHECKPOINT_PATH}")
                 else:
@@ -617,7 +780,7 @@ def main():
                     logits = model(x)
 
                     loss = F.cross_entropy(
-                        logits.reshape(-1, VOCAB_SIZE),
+                        logits.reshape(-1, PADDED_VOCAB_SIZE),
                         y.reshape(-1)
                     )
 
@@ -638,16 +801,15 @@ def main():
             if scaler.get_scale() >= previous_scale:
                 scheduler.step()
     finally:
-        if best_checkpoint_saved and BEST_CHECKPOINT_PATH.is_file():
+        if IS_MAIN_PROCESS and best_checkpoint_saved and BEST_CHECKPOINT_PATH.is_file():
             temporary_path = FINAL_CHECKPOINT_PATH.with_suffix(
                 FINAL_CHECKPOINT_PATH.suffix + ".tmp"
             )
             shutil.copyfile(BEST_CHECKPOINT_PATH, temporary_path)
             os.replace(temporary_path, FINAL_CHECKPOINT_PATH)
-            print(
-                "Best checkpoint copied to "
-                f"{FINAL_CHECKPOINT_PATH}"
-            )
+            print(f"Best checkpoint copied to {FINAL_CHECKPOINT_PATH}")
+        if IS_DDP and dist.is_initialized():
+            dist.destroy_process_group()
 
     if not best_checkpoint_saved:
         raise RuntimeError("Training ended without producing a best checkpoint.")
