@@ -407,32 +407,36 @@ del train_sequences, val_sequences
 cosmopedia_train_sequences, cosmopedia_val_sequences = (
     cosmopediaBuilder.load_or_build_cache(
         cache_paths=[
-            INPUT_DIR / COSMOPEDIA_CACHE_PATH.name,
-            COSMOPEDIA_CACHE_PATH
+            INPUT_DIR / "cosmopedia_shard_1.pt",
+            OUTPUT_DIR / "cosmopedia_shard_1.pt",
         ],
-        output_path=COSMOPEDIA_CACHE_PATH,
+        output_path=OUTPUT_DIR / "cosmopedia_shard_1.pt",
         tokenizer_path=ACTIVE_TOKENIZER_PATH,
         tokenizer_factory=create_tokenizer,
         block_size=BLOCK_SIZE,
         vocab_size=VOCAB_SIZE,
-        token_budget=COSMOPEDIA_TOKEN_BUDGET
+        token_budget=COSMOPEDIA_TOKEN_BUDGET,
+        shard_id=1,
+        skip_tokens=COSMOPEDIA_TOKEN_BUDGET,
     )
 )
 
 python_edu_train_sequences, python_edu_val_sequences = (
     cosmopediaBuilder.load_or_build_cache(
         cache_paths=[
-            INPUT_DIR / CODE_CACHE_PATH.name,
-            CODE_CACHE_PATH
+            INPUT_DIR / "python-edu_shard_1.pt",
+            OUTPUT_DIR / "python-edu_shard_1.pt",
         ],
-        output_path=CODE_CACHE_PATH,
+        output_path=OUTPUT_DIR / "python-edu_shard_1.pt",
         tokenizer_path=ACTIVE_TOKENIZER_PATH,
         tokenizer_factory=create_tokenizer,
         block_size=BLOCK_SIZE,
         vocab_size=VOCAB_SIZE,
         token_budget=CODE_TOKEN_BUDGET,
         dataset_config=cosmopediaBuilder.CODE_CONFIG,
-        source_name="Python-edu"
+        source_name="Python-edu",
+        shard_id=1,
+        skip_tokens=CODE_TOKEN_BUDGET,
     )
 )
 
@@ -666,7 +670,13 @@ def calculateLoss(model):
 def main():
     torch.manual_seed(42 + RANK)
     model = Rigel().to(device)
-    if IS_MAIN_PROCESS:
+
+    resume_path = os.environ.get("RIGEL_RESUME_CHECKPOINT")
+    if resume_path:
+        if IS_MAIN_PROCESS:
+            print(f"Resuming Rigel 5 weights from {resume_path} (world_size={WORLD_SIZE}).")
+        model.loadModel(resume_path, device=device)
+    elif IS_MAIN_PROCESS:
         print(f"Initializing Rigel 5 from scratch (world_size={WORLD_SIZE}).")
 
     if IS_DDP:
@@ -749,20 +759,16 @@ def main():
                     best_val_loss = combined_val_loss
                     bad_evals = 0
 
-                    checkpoint_model = getattr(model, "_orig_mod", model)
-                    torch.save(
-                        checkpoint_model.state_dict(),
-                        BEST_CHECKPOINT_PATH
-                    )
-                    best_checkpoint_saved = True
-
                     if IS_MAIN_PROCESS:
                         raw_model = getattr(model, "_orig_mod", model)
                         raw_model = getattr(raw_model, "module", raw_model)
-                        torch.save(raw_model.state_dict(), BEST_CHECKPOINT_PATH)
-                        print(f"New best checkpoint saved locally: {BEST_CHECKPOINT_PATH}")
-
-                    print(f"New best checkpoint saved locally: {BEST_CHECKPOINT_PATH}")
+                        tmp_path = BEST_CHECKPOINT_PATH.with_suffix(
+                            BEST_CHECKPOINT_PATH.suffix + ".tmp"
+                        )
+                        torch.save(raw_model.state_dict(), tmp_path)
+                        os.replace(tmp_path, BEST_CHECKPOINT_PATH)
+                        best_checkpoint_saved = True
+                        print(f"New best checkpoint saved locally: {BEST_CHECKPOINT_PATH}", flush=True)
                 else:
                     bad_evals += 1
 

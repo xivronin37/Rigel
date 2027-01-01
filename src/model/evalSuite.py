@@ -4,7 +4,7 @@ from pathlib import Path
 from model import Rigel, generate
 import rigel_cpp
 
-CHECKPOINT_PATH = "rigel_5.pt"
+CHECKPOINT_PATH = "rigel_5.1.pt"
 TOKENIZER_PATH = "rigel_5_tokenizer.bin"
 OUTPUT_PATH = "evaluation_results.txt"
 

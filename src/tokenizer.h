@@ -4,6 +4,24 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <unordered_map>
+
+struct Pair {
+    int64_t left;
+    int64_t right;
+
+    bool operator==(const Pair& other) const {
+        return left == other.left && right == other.right;
+    }
+};
+
+struct PairHash {
+    size_t operator()(const Pair& p) const {
+        size_t h1 = std::hash<int64_t>{}(p.left);
+        size_t h2 = std::hash<int64_t>{}(p.right);
+        return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
+    }
+};
 
 class Tokenizer {
 public:
@@ -31,6 +49,8 @@ public:
         int64_t targetVocabSize = baseVocabSize
     );
 
+    void rebuildMergeRank();
+
     void save(const std::string& path) const;
     void load(const std::string& path);
 
@@ -40,6 +60,7 @@ private:
         int64_t right;
         int64_t result;
     };
+    std::unordered_map<Pair, int, PairHash> mergeRank;
 
     std::vector<Merge> merges;
     std::vector<std::string> tokenBytes;

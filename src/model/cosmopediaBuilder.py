@@ -611,18 +611,20 @@ def load_or_build_cache(
     vocab_size: int,
     token_budget: int = TOKEN_BUDGET,
     dataset_config: str = DATASET_CONFIG,
-    source_name: str = "Cosmopedia"
+    source_name: str = "Cosmopedia",
+    shard_id: int = 0,
+    skip_tokens: int = 0,
 ) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
     fingerprint = _fingerprint(
         tokenizer_path,
         block_size,
         vocab_size,
         token_budget,
-        dataset_config
+        dataset_config,
+        f"SHARD_{shard_id}_SKIP_{skip_tokens}".encode(),
     )
 
     checked_paths = []
-
     for cache_path in [*cache_paths, output_path]:
         if cache_path not in checked_paths:
             checked_paths.append(cache_path)
@@ -631,7 +633,7 @@ def load_or_build_cache(
         if not cache_path.is_file():
             continue
 
-        print(f"Checking {source_name} token cache: {cache_path}")
+        print(f"Checking {source_name} token cache (shard {shard_id}): {cache_path}")
 
         try:
             cache = torch.load(
@@ -640,39 +642,8 @@ def load_or_build_cache(
                 weights_only=True
             )
 
-            cached_total = sum(len(s) for s in cache["train_sequences"]) + sum(
-                len(s) for s in cache["val_sequences"]
-            )
-            valid_fingerprints = {
-                fingerprint,
-            }
-
-            if dataset_config != CODE_CONFIG:
-                valid_fingerprints.add(
-                    _fingerprint(
-                        tokenizer_path,
-                        block_size,
-                        vocab_size,
-                        72_000_000,
-                        dataset_config,
-                        b"RIGEL_SMOLLM_CACHE_V4",
-                    )
-                )
-
-            if cache["fingerprint"] in valid_fingerprints:
-                print(f"Valid {source_name} cache found.")
-
-                return (
-                    cache["train_sequences"],
-                    cache["val_sequences"]
-                )
-            if (
-                dataset_config == DATASET_CONFIG
-                and source_name == "Cosmopedia"
-                and cache_path == output_path
-            ):
-                print("Using existing Cosmopedia cache (legacy fingerprint).")
-
+            if cache["fingerprint"] == fingerprint:
+                print(f"Valid {source_name} shard {shard_id} cache found.")
                 return (
                     cache["train_sequences"],
                     cache["val_sequences"]
@@ -680,22 +651,12 @@ def load_or_build_cache(
 
             print(f"{source_name} cache fingerprint mismatch.")
 
-        except (
-            OSError,
-            RuntimeError,
-            KeyError,
-            TypeError,
-            ValueError
-        ) as error:
-            print(
-                f"{source_name} cache could not be loaded: {error}"
-            )
+        except (OSError, RuntimeError, KeyError, TypeError, ValueError) as error:
+            print(f"{source_name} cache could not be loaded: {error}")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    partial_dir = output_path.with_name(
-        output_path.name + ".partial"
-    )
+    partial_dir = output_path.with_name(output_path.name + ".partial")
     manifest_path = partial_dir / "manifest.pt"
 
     if manifest_path.is_file():
@@ -705,30 +666,28 @@ def load_or_build_cache(
                 map_location="cpu",
                 weights_only=True
             )
-
             if manifest.get("fingerprint") != fingerprint:
-                print(
-                    f"Removing outdated {source_name} partial checkpoint."
-                )
+                print(f"Removing outdated {source_name} partial checkpoint.")
                 shutil.rmtree(partial_dir)
-
-        except (
-            OSError,
-            RuntimeError,
-            KeyError,
-            TypeError,
-            ValueError
-        ):
+        except (OSError, RuntimeError, KeyError, TypeError, ValueError):
             raise RuntimeError(
-                f"The {source_name} partial checkpoint manifest is "
-                f"corrupt: {manifest_path}. Remove the partial directory "
-                f"manually before rebuilding."
+                f"The {source_name} partial checkpoint manifest is corrupt: "
+                f"{manifest_path}. Remove the partial directory manually."
             )
 
     tokenizer = tokenizer_factory()
     tokenizer.load(str(tokenizer_path))
 
     examples = stream_dataset(dataset_config)
+
+    if skip_tokens > 0:
+        skipped = 0
+        for example in examples:
+            text = example.get("text", "")
+            skipped += max(1, len(text) // 4)
+            if skipped >= skip_tokens:
+                break
+        print(f"Skipped ~{skipped:,} tokens in {source_name} stream.")
 
     train_sequences, val_sequences = collect_tokens(
         examples,
@@ -746,19 +705,19 @@ def load_or_build_cache(
     _atomic_torch_save(
         {
             "fingerprint": fingerprint,
+            "shard_id": shard_id,
+            "skip_tokens": skip_tokens,
             "train_sequences": train_sequences,
             "val_sequences": val_sequences,
             "train_tokens": train_tokens,
             "val_tokens": val_tokens,
             "token_budget": token_budget,
-            "exhausted_early": (
-                train_tokens + val_tokens < token_budget
-            )
+            "exhausted_early": (train_tokens + val_tokens < token_budget),
         },
         output_path
     )
 
-    print(f"{source_name} token cache saved: {output_path}")
+    print(f"{source_name} shard {shard_id} token cache saved: {output_path}")
 
     if partial_dir.exists():
         shutil.rmtree(partial_dir)

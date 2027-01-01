@@ -14,23 +14,6 @@
 
 namespace {
 
-struct Pair {
-    int64_t left;
-    int64_t right;
-
-    bool operator==(const Pair& other) const {
-        return left == other.left && right == other.right;
-    }
-};
-
-struct PairHash {
-    size_t operator()(const Pair& p) const {
-        size_t h1 = std::hash<int64_t>{}(p.left);
-        size_t h2 = std::hash<int64_t>{}(p.right);
-        return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
-    }
-};
-
 struct Node {
     int64_t token;
     int prev = -1;
@@ -58,7 +41,6 @@ struct HeapCompare {
 };
 
 }
-
 
 void Tokenizer::train(
     const std::vector<std::string>& documents,
@@ -270,36 +252,91 @@ std::vector<int64_t> Tokenizer::encode(
     bool addBos,
     bool addEos
 ) const {
-    std::vector<int64_t> tokens;
-    tokens.reserve(text.size());
-
-    for (unsigned char byte : text)
-        tokens.push_back(byte);
-
-    for (const Merge& merge : merges) {
-        std::vector<int64_t> result;
-        result.reserve(tokens.size());
-
-        for (size_t i = 0; i < tokens.size();) {
-            if (i + 1 < tokens.size() &&
-                tokens[i] == merge.left &&
-                tokens[i + 1] == merge.right) {
-                result.push_back(merge.result);
-                i += 2;
-            } else {
-                result.push_back(tokens[i]);
-                ++i;
-            }
-        }
-
-        tokens = std::move(result);
+    const size_t n = text.size();
+    if (n == 0) {
+        std::vector<int64_t> out;
+        if (addBos) out.push_back(BOS);
+        if (addEos) out.push_back(EOS);
+        return out;
     }
 
-    if (addBos) tokens.insert(tokens.begin(), BOS);
+    struct Cand {
+        int rank;
+        int pos;
+        bool operator>(const Cand& other) const {
+            return rank > other.rank || (rank == other.rank && pos > other.pos);
+        }
+    };
 
-    if (addEos) tokens.push_back(EOS);
+    thread_local std::vector<int32_t> tok;
+    thread_local std::vector<int32_t> prev;
+    thread_local std::vector<int32_t> next;
+    thread_local std::vector<uint8_t> alive;
+    thread_local std::vector<Cand> pqBuf;
 
-    return tokens;
+    tok.resize(n);
+    prev.resize(n);
+    next.resize(n);
+    alive.assign(n, 1);
+    pqBuf.clear();
+
+    for (size_t i = 0; i < n; ++i) {
+        tok[i] = static_cast<unsigned char>(text[i]);
+        prev[i] = static_cast<int32_t>(i) - 1;
+        next[i] = (i + 1 < n) ? static_cast<int32_t>(i + 1) : -1;
+    }
+
+    auto pushIfValid = [&](int32_t pos) {
+        if (pos < 0 || !alive[pos]) return;
+        int32_t r = next[pos];
+        if (r < 0 || !alive[r]) return;
+        auto it = mergeRank.find({tok[pos], tok[r]});
+        if (it != mergeRank.end()) {
+            pqBuf.push_back(Cand{it->second, pos});
+            std::push_heap(pqBuf.begin(), pqBuf.end(), std::greater<Cand>{});
+        }
+    };
+
+    for (size_t i = 0; i + 1 < n; ++i) {
+        auto it = mergeRank.find({tok[i], tok[i + 1]});
+        if (it != mergeRank.end()) {
+            pqBuf.push_back(Cand{it->second, static_cast<int32_t>(i)});
+        }
+    }
+    std::make_heap(pqBuf.begin(), pqBuf.end(), std::greater<Cand>{});
+
+    while (!pqBuf.empty()) {
+        std::pop_heap(pqBuf.begin(), pqBuf.end(), std::greater<Cand>{});
+        Cand c = pqBuf.back();
+        pqBuf.pop_back();
+
+        int32_t l = c.pos;
+        if (!alive[l]) continue;
+        int32_t r = next[l];
+        if (r < 0 || !alive[r]) continue;
+
+        auto it = mergeRank.find({tok[l], tok[r]});
+        if (it == mergeRank.end() || it->second != c.rank) continue;
+
+        tok[l] = static_cast<int32_t>(merges[c.rank].result);
+        alive[r] = 0;
+
+        int32_t rr = next[r];
+        next[l] = rr;
+        if (rr >= 0) prev[rr] = l;
+
+        if (prev[l] >= 0) pushIfValid(prev[l]);
+        pushIfValid(l);
+    }
+
+    std::vector<int64_t> out;
+    out.reserve(n + (addBos ? 1 : 0) + (addEos ? 1 : 0));
+    if (addBos) out.push_back(BOS);
+    for (int cur = 0; cur != -1; cur = next[cur]) {
+        out.push_back(tok[cur]);
+    }
+    if (addEos) out.push_back(EOS);
+    return out;
 }
 
 
@@ -308,6 +345,8 @@ std::string Tokenizer::decode(
     bool skipSpecial
 ) const {
     std::string text;
+
+    text.reserve(tokens.size() * 4);
 
     for (int64_t token : tokens) {
         if (token == EOS && skipSpecial) break;
@@ -319,6 +358,14 @@ std::string Tokenizer::decode(
     }
 
     return text;
+}
+
+void Tokenizer::rebuildMergeRank() {
+    mergeRank.clear();
+    mergeRank.reserve(merges.size());
+    for (int i = 0; i < static_cast<int>(merges.size()); ++i) {
+        mergeRank[{merges[i].left, merges[i].right}] = i;
+    }
 }
 
 
@@ -359,7 +406,6 @@ uint32_t readU32(std::ifstream& file) {
 
 } // namespace
 
-
 void Tokenizer::save(const std::string& path) const {
     if (tokenBytes.size() < byteVocabSize ||
         tokenBytes.size() != vocabSize - 3 ||
@@ -385,7 +431,6 @@ void Tokenizer::save(const std::string& path) const {
 
     if (!file) throw std::runtime_error("Failed to save BPE tokenizer.");
 }
-
 
 void Tokenizer::load(const std::string& path) {
     std::ifstream file(path, std::ios::binary);
@@ -448,4 +493,5 @@ void Tokenizer::load(const std::string& path) {
 
     merges = std::move(loadedMerges);
     tokenBytes = std::move(loadedTokenBytes);
+    rebuildMergeRank();
 }
