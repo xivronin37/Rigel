@@ -4,7 +4,7 @@ from pathlib import Path
 from model import Rigel, generate
 import rigel_cpp
 
-CHECKPOINT_PATH = "rigel_5.1.pt"
+CHECKPOINT_PATH = "rigel_5_soup_70_30.pt"
 TOKENIZER_PATH = "rigel_5_tokenizer.bin"
 OUTPUT_PATH = "evaluation_results.txt"
 
@@ -47,7 +47,7 @@ tokenizer.load(TOKENIZER_PATH)
 
 PROMPTS = [
     # ============================================================
-    # LITERARY GENERATION
+    # LITERARY GENERATION (1–4)
     # ============================================================
 
     # 1. Dialogue, characterization, and subtext
@@ -55,7 +55,7 @@ PROMPTS = [
         '"You said the laboratory had been empty since the evacuation," '
         'Miriam said, placing a dust-covered photograph on the table. '
         '"Then why are there three cups of fresh coffee in the room?" '
-        'Dr. Hale looked at the photograph, then quietly closed the door. '
+        'Dr. Hale looked at the photograph, then quietly closed the door.'
     ),
 
     # 2. Narrative continuity, mystery, and causal development
@@ -65,7 +65,7 @@ PROMPTS = [
         "beneath the ocean floor. The signal repeated at precisely "
         "seventeen-second intervals, and its structure appeared "
         "remarkably similar to the vessel's own communications. "
-        "When the crew transmitted a response, "
+        "When the crew transmitted a response,"
     ),
 
     # 3. Atmospheric description and scene development
@@ -75,7 +75,7 @@ PROMPTS = [
         "between destinations, although no trains had arrived for "
         "hours. A young woman stood alone beside platform six, "
         "holding a ticket dated forty years earlier. "
-        "When the station clock began moving backwards, "
+        "When the station clock began moving backwards,"
     ),
 
     # 4. Character psychology and long-range narrative tension
@@ -84,55 +84,44 @@ PROMPTS = [
         '"I assumed you would be pleased." Clara examined the sealed '
         'envelope in front of her. Everything they had planned depended '
         'on what was written inside, yet she seemed reluctant to open it. '
-        'At last, she asked him a question he had never considered: '
+        'At last, she asked him a question he had never considered:'
     ),
 
     # ============================================================
-    # EDUCATIONAL / GENERAL KNOWLEDGE GENERATION
+    # EDUCATIONAL / GENERAL KNOWLEDGE GENERATION (5–8)
     # ============================================================
 
     # 5. Scientific explanation and causal reasoning
     (
-        "A planet's atmosphere does considerably more than provide "
-        "the gases necessary for certain forms of life. It also "
-        "influences surface temperature, regulates the transfer of "
-        "energy, and protects the surface from some forms of radiation. "
-        "These effects depend on the atmosphere's composition and "
-        "structure. For example, "
+        "Explain how a planet's atmosphere influences surface temperature, "
+        "regulates energy transfer, and protects the surface from radiation. "
+        "Give concrete examples."
     ),
 
     # 6. Mathematics and logical development
     (
-        "A sequence is defined by the recurrence relation "
-        "a(n+1) = 3a(n) + 2, with an initial value of a(0) = 1. "
-        "The first few terms can be calculated by repeatedly applying "
-        "the recurrence relation. However, a more useful approach "
-        "is to derive an explicit formula for the nth term. "
-        "The recurrence can be rewritten by "
+        "A sequence is defined by the recurrence relation a(n+1) = 3a(n) + 2, "
+        "with an initial value of a(0) = 1. Derive an explicit formula for the "
+        "nth term step by step."
     ),
 
     # 7. Computer science and algorithmic explanation
     (
-        "Consider a directed graph in which each vertex represents "
-        "a computer in a network and each edge represents a possible "
-        "communication path. Determining whether one computer can "
-        "reach another is a fundamental graph problem. Two common "
-        "approaches are breadth-first search and depth-first search. "
-        "Although both can traverse every reachable vertex, "
+        "In a directed graph representing computers in a network, compare "
+        "breadth-first search (BFS) and depth-first search (DFS) for checking "
+        "whether one computer can reach another. Explain when you would choose "
+        "each approach."
     ),
 
     # 8. Analytical exposition and technical trade-offs
     (
-        "Modern distributed systems are designed to operate across "
-        "multiple machines, allowing applications to handle workloads "
-        "that would overwhelm a single computer. However, distributing "
-        "computation introduces additional challenges involving "
-        "communication, synchronization, and failure recovery. "
-        "One particularly important consequence is "
+        "What are the main challenges introduced by distributed systems "
+        "involving communication, synchronization, and failure recovery? "
+        "Explain one key trade-off clearly."
     ),
 
     # ============================================================
-    # PROGRAMMING / CODE GENERATION
+    # PROGRAMMING / CODE GENERATION (9–12)
     # ============================================================
 
     # 9. Algorithms and dynamic programming
@@ -149,7 +138,7 @@ PROMPTS = [
         "            if tails[mid] < num:\n"
         "                left = mid + 1\n"
         "            else:\n"
-        "                right = mid\n"
+        "                right = mid"
     ),
 
     # 10. Data processing and algorithm implementation
@@ -166,8 +155,7 @@ PROMPTS = [
         "\n"
         "    return merged\n"
         "\n"
-        "def normalize_intervals(intervals):\n"
-        "    "
+        "def normalize_intervals(intervals):"
     ),
 
     # 11. Object-oriented programming and data structures
@@ -186,8 +174,7 @@ PROMPTS = [
         "        self.cache.move_to_end(key)\n"
         "        return self.cache[key]\n"
         "\n"
-        "    def put(self, key, value):\n"
-        "        "
+        "    def put(self, key, value):"
     ),
 
     # 12. Multi-component software design
@@ -207,8 +194,7 @@ PROMPTS = [
         "        self.tasks = {}\n"
         "        self.queue = []\n"
         "\n"
-        "    def add_task(self, task: Task) -> None:\n"
-        "        "
+        "    def add_task(self, task: Task) -> None:"
     ),
 ]
 

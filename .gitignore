@@ -22,9 +22,7 @@ evaluation_results.txt
 
 # Misc
 data/python-edu/.cache/
-
-
-
+gens/
 
 *.parquet
 *.pt

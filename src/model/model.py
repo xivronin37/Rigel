@@ -240,7 +240,7 @@ def generate(
     eos=EOS_ID,
     argmax=False,
     top_k=None,
-    repetition_penalty=1.1,
+    repetition_penalty=1.15,
     penalty_window=128
 ):
     if temperature <= 0: raise ValueError("Temperature must be positive.")
